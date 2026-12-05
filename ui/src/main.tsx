@@ -18,7 +18,7 @@ import './planning.css'
 
 const boardTools = [
   ['select','Вибір (V)',MousePointer2], ['pan','Рука (H)',Hand], ['line','Лінія',Slash],
-  ['arrow','Стрілка',MoveUpRight], ['ink','Олівець',Pencil], ['text','Текст',Type],
+  ['arrow','Стрілка',MoveUpRight], ['ink','Олівець',Pencil], ['text','Текст (T)',Type],
   ['rect','Прямокутник',Square], ['circle','Коло',Circle]
 ] as const
 
@@ -309,11 +309,16 @@ function App(){
     function onKey(e:KeyboardEvent){
       if(working.current||dialog||!current.current)return
       if(e.ctrlKey&&e.code==='KeyS'){e.preventDefault();void saver.flush().catch(()=>{});return}
+      if(!material && !level?.board.hidden && e.key==='Escape'){
+        select(null)
+        setTool('select')
+        return
+      }
       if(material||level?.board.hidden||(e.target instanceof HTMLElement&&e.target.closest('input:not([type=range]),textarea,select,[contenteditable]')))return
       if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'){e.preventDefault();undo()}
       else if(e.ctrlKey&&e.code==='KeyV'){e.preventDefault();importImages('paste')}
       else if(e.key==='Delete'){e.preventDefault();remove()}
-      else if(e.key==='Escape')select(null)
+      else if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.key.toLowerCase()==='t'){e.preventDefault();setTool('text');select(null)}
       else if(e.code==='KeyH')setTool('pan')
       else if(e.code==='KeyV')setTool('select')
       else if(e.code==='KeyF')canvas.current?.fit()
@@ -328,7 +333,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.5</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.6</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>

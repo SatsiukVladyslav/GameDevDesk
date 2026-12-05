@@ -127,7 +127,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
         case 'line':case 'arrow':
           g.initial={id,kind:props.tool,start:nearby(p,board.items,view.scale).point,end:p};break
         case 'ink':g.initial={id,kind:'ink',...p,points:[0,0]};break
-        case 'text':g.initial={id,kind:'text',...p,width:1,height:1,text:''};break
+        case 'text':g.initial={id,kind:'text',...p,width:240,height:1,text:''};break
         default:g.initial={id,kind:props.tool,...p,width:1,height:1}
       }
     }
@@ -191,6 +191,10 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     }else if(g.value && g.moved){
       props.commit(g.value,g.mode==='draw');props.select(g.value.id)
       if(g.mode==='draw' && g.value.kind==='text')setEditing(g.value.id)
+    }else if(g.mode==='draw' && g.initial?.kind==='text'){
+      props.commit(g.initial,true)
+      props.select(g.initial.id)
+      setEditing(g.initial.id)
     }else if(g.mode==='move' && g.initial)props.select(g.initial.id)
     reset()
   }

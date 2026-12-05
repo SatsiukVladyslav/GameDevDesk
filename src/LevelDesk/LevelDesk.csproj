@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>LevelDesk</AssemblyName><Version>0.5.5</Version>
+    <AssemblyName>LevelDesk</AssemblyName><Version>0.5.6</Version>
     <Product>LevelDesk</Product><ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
