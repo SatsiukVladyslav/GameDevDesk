@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowRight, Check, ChevronRight, CircleAlert, ClipboardPaste, Crosshair, FileImage, Folder, FolderOpen, Hand, ImagePlus, Layers3, LayoutDashboard, LayoutGrid, LoaderCircle, Maximize, Minus, MousePointer2, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trash2, Type, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, Check, ChevronRight, CircleAlert, ClipboardPaste, Crosshair, FileImage, Folder, FolderOpen, Hand, ImagePlus, LayoutDashboard, LayoutGrid, LoaderCircle, Maximize, Minus, MousePointer2, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trash2, Type, X } from 'lucide-react'
 import { Canvas, type CanvasTools, type Point } from './Canvas'
 import { blank, call, type Board, type BoardTool, type ImportResult, type Item, type Photo, type Project, type Recent } from './model'
 import { ProjectSaver } from './save'
@@ -22,7 +22,7 @@ const boardTools = [
   ['rect','Прямокутник',Square], ['circle','Коло',Circle]
 ] as const
 
-function Brand() { return <span className="brand"><span className="mark"><Layers3 size={20}/></span>LevelDesk</span> }
+function Brand() { return <span className="brand"><img className="mark" src="/app-icon.png" alt=""/>LevelDesk</span> }
 function Tool({title,children,action,active=false}:{title:string;children:ReactNode;action():void;active?:boolean}) {
   return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} onClick={action}>{children}</button>
 }
@@ -359,7 +359,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.8</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.9</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>

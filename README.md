@@ -1,5 +1,7 @@
 # LevelDesk
 
+<img src="ui/public/app-icon.png" alt="LevelDesk app icon" width="64" height="64">
+
 LevelDesk is a local Windows workspace for game and level designers. Keep visual references, design docs, gameplay tables, tasks, and schedules together in one project.
 
 **[Download for Windows](https://github.com/SatsiukVladyslav/LevelDesk/releases/latest/download/LevelDesk-win-x64.zip)** · [All releases](https://github.com/SatsiukVladyslav/LevelDesk/releases) · [Share feedback](https://github.com/SatsiukVladyslav/LevelDesk/discussions) · [Report a bug](https://github.com/SatsiukVladyslav/LevelDesk/issues/new)
