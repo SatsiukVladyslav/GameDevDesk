@@ -1,53 +1,30 @@
 # LevelDesk
 
-Локальний Windows-застосунок для геймдизайнерів і дизайнерів рівнів. Версія 0.5.3 від 5 грудня 2026 року.
+LevelDesk is a local Windows workspace for game and level designers. Keep visual references, design docs, gameplay tables, tasks, and schedules together in one project.
 
-**[Завантажити LevelDesk для Windows](https://github.com/SatsiukVladyslav/LevelDesk/releases/latest/download/LevelDesk-win-x64.zip)** · [Усі версії](https://github.com/SatsiukVladyslav/LevelDesk/releases) · [Журнал змін](CHANGELOG.md)
+**[Download for Windows](https://github.com/SatsiukVladyslav/LevelDesk/releases/latest/download/LevelDesk-win-x64.zip)** · [All releases](https://github.com/SatsiukVladyslav/LevelDesk/releases) · [Share feedback](https://github.com/SatsiukVladyslav/LevelDesk/discussions) · [Report a bug](https://github.com/SatsiukVladyslav/LevelDesk/issues/new)
 
-Дошки з референсами й схемами, документи, таблиці, таски та таймлайни в одному проєкті. Дані зберігаються локально.
+## What you can do
 
-## Запуск
+- **Reference boards.** Import images by drag and drop, clipboard, or file picker. Sketch with a pen, add shapes and text, and attach arrows to objects. Undo board edits with Ctrl+Z.
+- **Documents and tables.** Edit design notes and arrange gameplay or level data in simple grids. Drag rows and columns to reorder them.
+- **Task boards.** Organize tasks in custom columns. Each card has an editable title, deadline, and note.
+- **Timelines.** See deadlines from task boards on a calendar, move them by dragging, and group tasks into collapsible phases.
 
-Розпакуй ZIP в окрему папку й відкрий LevelDesk.exe. Для запуску потрібні Windows x64, .NET 10 Desktop Runtime і WebView2 Runtime. Для оновлення завантаж і розпакуй новий випуск.
+## Getting started
 
-## Документи й таблиці
+1. Download and extract the Windows x64 ZIP into a folder.
+2. Launch LevelDesk.exe from that folder. LevelDesk requires the .NET 10 Desktop Runtime and WebView2 Runtime.
+3. Create a project and select where to store it. Choose a level in the sidebar to open its board or add a document, table, task board, or timeline.
 
-Вибери рівень у лівій панелі, натисни **Додати** й обери **Документ** або **Таблиця**. До одного рівня можна додати кілька матеріалів. Заголовок відкритого матеріалу містить кнопки перейменування та видалення.
+Projects are stored locally. To move or back up a project, close it and copy the entire project folder, including the assets directory. On a normal exit, LevelDesk remembers your last project and page, as well as the window position and size.
 
-- Документ займає робочу область сторінки. Enter створює абзац, Shift+Enter переносить текст на наступний рядок. Наявні зображення та посилання вбудовані в текст.
-- Нова таблиця одразу відкривається як порожня сітка 2 × 2. Натисни клітинку й вводь текст. Кнопка + праворуч від першого рядка додає стовпець, а + під лівим краєм таблиці додає рядок.
-- При наведенні на край над стовпцем або зліва від рядка з’являється закладка. Потягни її, щоб перемістити клітинки разом із вмістом. Сусідні клітинки звільняють місце, а лінія показує місце вставки. Відпусти кнопку миші для збереження або натисни Esc для скасування. Натисни край, потім мінус для видалення. Клік поза виділенням або Esc знімає вибір. Після видалення останнього рядка чи стовпця залишається порожня клітинка в кожному стовпці чи рядку відповідно.
-- Можна тримати розгорнутими кілька рівнів. Повторний клік на активному рівні згортає його. Меню **Додати** закривається після вибору, кліку поза ним або через Esc.
-- При відкритті старого проєкту файл гри оновлюється до формату 5. Якщо плануєш користуватися попереднім випуском, перед відкриттям скопіюй папку закритого проєкту.
+## Feedback
 
-## Таски й таймлайн
+Use [Discussions](https://github.com/SatsiukVladyslav/LevelDesk/discussions) to ask questions, share feedback, or suggest features. For reproducible bugs, [open an issue](https://github.com/SatsiukVladyslav/LevelDesk/issues/new) and include your LevelDesk version, Windows version, and steps to reproduce the problem.
 
-У меню **Додати → Таски** відкривається дошка з категоріями To Do і Done. Через **+ Категорія** можна створити власну колонку. Натисни **+ Таска**, введи назву, вибери локальну дату та час дедлайну й збережи. Клік відкриває картку з назвою зліва, датою й часом дедлайну справа та нотаткою нижче. Поля зберігаються автоматично. Esc або клік поза вікном закриває картку. Правий клік відкриває команду видалення. Перетягни картку на підсвічене місце, щоб змінити порядок або категорію.
+## Building from source
 
-Потягни заголовок категорії, щоб пересунути колонку разом із картками. У меню **⋯** можна змінити назву й колір або видалити категорію. Для видалення разом із картками потрібне підтвердження.
+On Windows, install the .NET 10 SDK and Node.js 22, then run ./build.ps1 from the repository root in PowerShell. The Windows package is placed in releases/<version>/win-x64. GitHub Actions builds and publishes a ZIP when a matching version tag is pushed.
 
-Через **Додати → Таймлайн** відкривається тижнева шкала. Вона показує дедлайни всіх дощок тасок цього рівня. На шкалі кожна таска має світлу назву та смужку кольору категорії зліва. Клік відкриває ту саму картку, що й на дошці. У кожному видимому рядку таски лінія кольору категорії з’єднує сьогоднішню дату з дедлайном. Перетягування картки змінює день дедлайну зі збереженням часу. Потягни лінійку дат або фон для горизонтального перегляду. Кружечок та вертикальна лінія позначають сьогоднішню дату.
-
-Натисни **+ Етап**, введи назву й дати, розкрий **Таски етапу**, відміть потрібні картки та збережи. Стрілка зліва згортає групу. Перенесення дедлайну за межу етапу зберігає задані вручну дати. Видалення етапу повертає його таски до загального списку.
-
-## Робота з дошкою
-
-Ctrl+Z скасовує останню зміну об’єктів поточної дошки. Історія містить до 100 кроків на дошку протягом відкритого сеансу проєкту.
-
-Інструмент залишається активним після завершення малюнка. Щоб вийти з режиму малювання, вибери курсор або руку. Esc скасовує поточний жест і залишає вибраний інструмент активним.
-
-1. Натисни **Створити проєкт**, введи назву гри й вибери батьківську папку. Програма створює в ній папку гри з першим рівнем.
-2. Додай зображення кнопкою **Додати зображення** на нижній панелі, перетягуванням із Провідника або через Ctrl+V. Властивості вибраного об’єкта дозволяють змінити підпис і ширину.
-При скиданні файла з Провідника лівий верхній кут зображення прив’язується до точки відпускання. Коли зображення з’явилося, його можна пересувати під час фонового імпорту. Закриття проєкту очікує завершення запису.
-
-3. Перетягуй об’єкти мишею. Колесо змінює масштаб, клавіша F вміщує дошку у вікно. Зміни записуються автоматично, Ctrl+S запускає запис одразу.
-4. На нижній панелі вибери лінію, стрілку, олівець, прямокутник або коло. Затисни ліву кнопку й потягни. Відпускання завершує об’єкт, Esc скасовує поточний жест.
-5. Щоб прикріпити лінію чи стрілку, почни або закінчи її в підсвіченій точці посередині сторони зображення, фігури чи тексту. При переміщенні об’єкта кінець рухається разом із ним. Вибери готовий відрізок і перетягни будь-який із двох маркерів, щоб подовжити його або змінити прив’язку.
-6. Для тексту розтягни область інструментом **Текст** і введи текст. Подвійний клік відкриває його для повторного редагування.
-7. Щоб повернутися до гри, вибери її серед нещодавніх або відкрий файл `project.leveldesk`. Для перенесення закрий проєкт і скопіюй всю папку гри разом із `assets`.
-
-При звичайному закритті LevelDesk запам’ятовує відкритий проєкт, рівень і вкладку, положення та розмір вікна. Дошка відкривається зі збереженим положенням і масштабом.
-
-## Стан випуску
-
-Зібрано версію 0.5.3 з дошками тасок і таймлайнами рівнів. Візуальну перевірку проводить користувач. Межі версії та подальший план наведено в [описі проєкту](docs/PROJECT.md).
+[Changelog](CHANGELOG.md) · [Project documentation](docs/PROJECT.md)
