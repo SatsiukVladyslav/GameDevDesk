@@ -49,7 +49,14 @@ function App(){
   const [materialId,setMaterialId]=useState<string|null>(null)
   const [linkedRowId,setLinkedRowId]=useState<string|null>(null)
   const [expanded,setExpanded]=useState<Set<string>>(() => new Set())
-  const [selected,select]=useState<string|null>(null)
+  const [selection,setSelection]=useState<ReadonlySet<string>>(()=>new Set())
+  const selected=selection.size===1?selection.values().next().value??null:null
+  const [temporaryHand,setTemporaryHand]=useState(false)
+  function select(id:string|null){setSelection(new Set(id?[id]:[]))}
+  function pointerPan(active:boolean){
+    setTemporaryHand(active)
+    if(!active)setTool('select')
+  }
   const [tool,setTool]=useState<BoardTool>('select'), [sidebar,setSidebar]=useState(true)
   const [dialog,setDialog]=useState<Dialog|null>(null)
   const [error,setError]=useState(''), [busy,setBusy]=useState(false), working=useRef(false)
@@ -68,6 +75,7 @@ function App(){
     editGroup.current=null
     activeId.current=id;setLevelId(id);setMaterialId(page);setLinkedRowId(row)
     select(null)
+    setTemporaryHand(false)
     if(!id)setTool('select')
     if (id) setExpanded(previous => new Set([...previous,id]))
     else setExpanded(new Set())
@@ -89,7 +97,19 @@ function App(){
       await call('removeMaterial',{id:target.id})
       const p=current.current!
       install({...p,materials:p.materials.filter(m=>m.id!==target.id)})
-      choose(target.levelId)
+      if(materialId===target.id)choose(target.levelId)
+    })
+  }
+  function toggleBoard(id:string,visible:boolean){
+    if(!visible&&!window.confirm('Видалити дошку та її вміст?'))return
+    void run(async()=>{
+      await finishImports()
+      undoHistory.current.delete(id)
+      change(()=>visible?blank():{...blank(),hidden:true},id)
+      if(visible||(id===activeId.current&&!materialId)){
+        const next=visible?undefined:current.current?.materials.find(m=>m.levelId===id)?.id
+        choose(id,next)
+      }
     })
   }
   function change(fn:(board:Board)=>Board, id=activeId.current, history: boolean|string=false){
@@ -273,7 +293,11 @@ function App(){
     })())
   }
   function discard(id:string){change(b=>withoutItem(b,id),activeId.current,true);select(null)}
-  function remove(){if(selected)discard(selected)}
+  function remove(){
+    if(!selection.size)return
+    change(board=>Array.from(selection).reduce(withoutItem,board),activeId.current,true)
+    select(null)
+  }
   function commitDrawing(next:Item,create=false,group?:string){
     if(create){change(b=>({...b,items:[...b.items,next]}),activeId.current,true);return}
     updateItem(next.id,item=>item.kind==='image' && next.kind==='image'
@@ -284,7 +308,7 @@ function App(){
     function onKey(e:KeyboardEvent){
       if(working.current||dialog||!current.current)return
       if(e.ctrlKey&&e.code==='KeyS'){e.preventDefault();void saver.flush().catch(()=>{});return}
-      if(material||(e.target instanceof HTMLElement&&e.target.closest('input:not([type=range]),textarea,select,[contenteditable]')))return
+      if(material||level?.board.hidden||(e.target instanceof HTMLElement&&e.target.closest('input:not([type=range]),textarea,select,[contenteditable]')))return
       if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'){e.preventDefault();undo()}
       else if(e.ctrlKey&&e.code==='KeyV'){e.preventDefault();importImages('paste')}
       else if(e.key==='Delete'){e.preventDefault();remove()}
@@ -303,7 +327,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.3</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.4</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>
@@ -318,7 +342,7 @@ function App(){
         {status==='error'&&<button onClick={()=>void run(()=>saver.flush())}>Повторити</button>}</header>
       <div className="workspace">{sidebar&&<aside><div className="aside-title"><span>Рівні</span><Tool title="Додати рівень" action={()=>add('level')}><Plus/></Tool></div>
         <LevelTree project={project} levelId={levelId} materialId={materialId} expanded={expanded} choose={choose}
-          collapse={id=>setExpanded(previous=>{const next=new Set(previous);next.delete(id);return next})}
+          removeMaterial={removeMaterial} toggleBoard={toggleBoard} collapse={id=>setExpanded(previous=>{const next=new Set(previous);next.delete(id);return next})}
           addPage={addPage}/>
         <div className="aside-foot"><Folder size={14}/>Локальний проєкт</div></aside>}
         <section className="board-area">{material&&<div className="board-head"><Tool title={sidebar?'Згорнути список рівнів':'Показати рівні'} action={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}</Tool>
@@ -332,11 +356,12 @@ function App(){
            material?.content.kind==='tasks'?<TaskBoard key={material.id} content={material.content} change={changeContent}/>:
            material?.content.kind==='timeline'?<Timeline key={material.id} content={material.content} change={changeContent}
              boards={project.materials.filter(m=>m.levelId===level.id)} save={saveMaterial}/>:
-           <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} tool={tool} select={select}
+           level.board.hidden?<div className="surface"><button className="restore-board" onClick={()=>toggleBoard(levelId,true)}><Plus/>Додати дошку</button></div>:
+           <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} selection={selection} selectMany={ids=>setSelection(new Set(ids))} pointerPan={pointerPan} tool={temporaryHand?'pan':tool} select={select}
             commit={commitDrawing} endEdit={()=>{editGroup.current=null}} discard={discard} edit={edit} view={view=>change(b=>({...b,view}))} drop={(f,p)=>importImages('drop',f,p)}/>
             <div role="toolbar" aria-label="Інструменти дошки" className="float board-dock">
               <Tool title={sidebar?'Згорнути рівні':'Показати рівні'} action={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}</Tool><i/>
-              {boardTools.map(([id,label,Icon])=><Tool key={id} title={label} active={id===tool} action={()=>{setTool(id);select(null)}}><Icon/></Tool>)}
+              {boardTools.map(([id,label,Icon])=><Tool key={id} title={label} active={id===(temporaryHand?'pan':tool)} action={()=>{setTool(id);select(null)}}><Icon/></Tool>)}
               <Tool title="Додати зображення" action={()=>importImages('images')}><ImagePlus/></Tool>
               <Tool title="Вставити з буфера (Ctrl+V)" action={()=>importImages('paste')}><ClipboardPaste/></Tool><i/><Tool title="Зменшити" action={()=>canvas.current?.zoom(1/1.25)}><Minus/></Tool><span>{Math.round(level.board.view.scale*100)}%</span><Tool title="Збільшити" action={()=>canvas.current?.zoom(1.25)}><Plus/></Tool><i/><Tool title="Вмістити дошку (F)" action={()=>canvas.current?.fit()}><Maximize/></Tool></div>
           </div>}

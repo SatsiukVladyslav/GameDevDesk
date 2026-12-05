@@ -6,7 +6,7 @@ LevelDesk is a local Windows workspace for game and level designers. Keep visual
 
 ## What you can do
 
-- **Reference boards.** Import images by drag and drop, clipboard, or file picker. Sketch with a pen, add shapes and text, and attach arrows to objects. Undo board edits with Ctrl+Z.
+- **Reference boards.** Import images by drag and drop, clipboard, or file picker. Sketch with a pen, add shapes and text, and attach arrows to objects. Drag a selection box with the pointer tool and press Delete to remove the selected objects in one step. Hold the middle mouse button to pan. Undo board edits with Ctrl+Z.
 - **Documents and tables.** Edit design notes and arrange gameplay or level data in simple grids. Drag rows and columns to reorder them.
 - **Task boards.** Organize tasks in custom columns. Each card has an editable title, deadline, and note.
 - **Timelines.** See deadlines from task boards on a calendar, move them by dragging, and group tasks into collapsible phases.
@@ -16,6 +16,8 @@ LevelDesk is a local Windows workspace for game and level designers. Keep visual
 1. Download and extract the Windows x64 ZIP into a folder.
 2. Launch LevelDesk.exe from that folder. LevelDesk requires the .NET 10 Desktop Runtime and WebView2 Runtime.
 3. Create a project and select where to store it. Choose a level in the sidebar to open its board or add a document, table, task board, or timeline.
+
+Use the menu beside a sidebar tab to delete it. A deleted board can be replaced with a new empty board through the level’s Add menu.
 
 Projects are stored locally. To move or back up a project, close it and copy the entire project folder, including the assets directory. On a normal exit, LevelDesk remembers your last project and page, as well as the window position and size.
 

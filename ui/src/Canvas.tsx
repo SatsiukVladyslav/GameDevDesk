@@ -6,12 +6,12 @@ import type { Board, BoardTool, End, Item, Note, Photo, View } from './model'
 
 export type Point = { x: number; y: number }
 export type CanvasTools = { zoom: (factor: number) => void; fit: () => void; center: () => Point; cancelGesture():void }
-type Props = { board: Board; media: string; selected: string | null; tool: BoardTool;
+type Props = { board: Board; media: string; selected: string | null; selection:ReadonlySet<string>; selectMany(ids:string[]):void; pointerPan(active:boolean):void; tool: BoardTool;
   select(id: string | null): void; commit(item:Item,create?:boolean,group?:string):void; endEdit():void; discard(id:string):void; view(view: View): void;
   edit(id: string): void; drop(files: File[], position: Point): void }
 
 type Gesture = { id:number; origin:Point; screen:Point; startView:View; initial?:Item;
-  mode:'draw'|'move'|'pan'|'endpoint'; tip?:'start'|'end'; value?:Item; moved:boolean }
+  mode:'draw'|'move'|'pan'|'endpoint'|'marquee'; middle?:boolean; rectangle?:{x:number;y:number;width:number;height:number}; tip?:'start'|'end'; value?:Item; moved:boolean }
 function Reference({ item, media }: { item: Photo; media: string }) {
   const [image, setImage] = useState<HTMLImageElement | undefined>(item.localImage)
   const [failed, setFailed] = useState(false)
@@ -41,6 +41,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const [panPreview,setPanPreview]=useState<View|null>(null)
   const [pointer,setPointer]=useState<Point|null>(null)
   const [editing,setEditing]=useState<string|null>(null)
+  const [marquee,setMarquee]=useState<Gesture["rectangle"]>()
   const gesture=useRef<Gesture|null>(null)
   const { board } = props
   const view = panPreview ?? board.view
@@ -80,10 +81,17 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const linking=props.tool==='line'||props.tool==='arrow'||gesture.current?.mode==='endpoint'
   const hint=linking && pointer ? nearby(pointer,items,view.scale) : null
 
+  function inRectangle(rectangle:NonNullable<Gesture["rectangle"]>){
+    const scene=stage.current!
+    return scene.find('.board-item').filter(node=>Konva.Util.haveIntersection(rectangle,node.getClientRect({relativeTo:scene}))).map(node=>node.id())
+  }
+
   function reset(){
     const active=gesture.current
     gesture.current=null
     if(active && host.current?.hasPointerCapture(active.id))host.current.releasePointerCapture(active.id)
+    if(active?.middle)props.pointerPan(false)
+    setMarquee(undefined)
     setDraft(null);setPanPreview(null);setPointer(null)
   }
   useEffect(()=>{
@@ -101,11 +109,14 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     return {screen, point:scene.getRelativePointerPosition()!, item:board.items.find(i=>i.id===group?.id()), tip:node?.getAttr('tip') as 'start'|'end'|undefined}
   }
   function down(e:ReactPointerEvent<HTMLDivElement>){
-    if(!e.isPrimary || e.button!==0 || gesture.current || e.target instanceof HTMLTextAreaElement)return
+    if(!e.isPrimary || (e.button!==0 && e.button!==1) || gesture.current || (e.button===0 && e.target instanceof HTMLTextAreaElement))return
     if(document.activeElement instanceof HTMLTextAreaElement)document.activeElement.blur()
     const {point,screen,item,tip}=locate(e.nativeEvent)
     const g:Gesture={id:e.pointerId,origin:point,screen,startView:view,mode:'draw',moved:false}
-    if(props.tool==='pan'||(props.tool==='select'&&!item&&!tip)){g.mode='pan';if(props.tool==='select')props.select(null)}
+    if(e.button===1){
+      g.mode='pan';g.middle=true;props.pointerPan(true)
+    }else if(props.tool==='pan')g.mode='pan'
+    else if(props.tool==='select'&&!item&&!tip){g.mode='marquee';props.select(null)}
     else if(props.tool==='select'){
       const target=tip?selected:item
       if(!target)return
@@ -142,6 +153,11 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     }
     const dx=sx/g.startView.scale,dy=sy/g.startView.scale
     const p={x:g.origin.x+dx,y:g.origin.y+dy}
+    if(g.mode==='marquee'){
+      const rectangle={x:Math.min(g.origin.x,p.x),y:Math.min(g.origin.y,p.y),width:Math.abs(dx),height:Math.abs(dy)}
+      g.rectangle=rectangle;setMarquee(rectangle)
+      return
+    }
     const original=g.initial!
     let next:Item
     if(g.mode==='move'){
@@ -170,6 +186,8 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     if(g.mode==='pan' && g.moved){
       const screen=stage.current!.getPointerPosition()!
       props.view({...g.startView,x:g.startView.x+screen.x-g.screen.x,y:g.startView.y+screen.y-g.screen.y})
+    }else if(g.rectangle){
+      props.selectMany(inRectangle(g.rectangle))
     }else if(g.value && g.moved){
       props.commit(g.value,g.mode==='draw');props.select(g.value.id)
       if(g.mode==='draw' && g.value.kind==='text')setEditing(g.value.id)
@@ -181,7 +199,9 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     setEditing(null)
     if(edited && !edited.text.trim())props.discard(edited.id)
   }
+  const highlighted=marquee?new Set(inRectangle(marquee)):props.selection
   return <div ref={host} className={'canvas '+(props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(over?'drag-over':'')}
+    onAuxClick={e=>{if(e.button===1)e.preventDefault()}}
     onPointerDown={down} onPointerMove={track} onPointerUp={up}
     onPointerCancel={reset} onLostPointerCapture={()=>{if(gesture.current)reset()}}
     onPointerLeave={()=>{if(!gesture.current)setPointer(null)}}
@@ -199,7 +219,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
       onWheel={e=>{e.evt.preventDefault();if(gesture.current)return
         const pivot=stage.current!.getPointerPosition();if(pivot)zoom(Math.exp(-Math.max(-150,Math.min(150,e.evt.deltaY))*.0025),pivot)}}>
       <Layer>{items.map(item=>{
-        const active=props.selected===item.id
+        const active=highlighted.has(item.id)
         const color=active?'#ffffff':'#c9c9c9'
         if(isEdge(item)){
           const a=resolve(item.start,items),b=resolve(item.end,items)
@@ -220,6 +240,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
             <Rect listening={false} x={-3} y={-3} width={box.width+6} height={box.height+6} stroke="#ddd" strokeWidth={1} strokeScaleEnabled={false}/>}
         </Group>
       })}
+      {marquee&&<Rect {...marquee} fill="#6699ee30" stroke="#8cb5ff" strokeWidth={1} strokeScaleEnabled={false} listening={false}/>}
       {hint?.owner && ports(hint.owner).map(p=><Circle key={p.anchor!.side} x={p.x} y={p.y} radius={5/view.scale}
         listening={false} fill={p.anchor!.side===hint.point.anchor?.side?'#fff':'#555'} stroke="#fff" strokeWidth={1/view.scale}/>)}
       {selected && props.tool==='select' && isEdge(selected) && (['start','end'] as const).map(tip=>{
