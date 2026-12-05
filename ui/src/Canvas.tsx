@@ -1,0 +1,237 @@
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Arrow, Circle, Line, Group, Image as CanvasImage, Layer, Rect, Stage, Text } from 'react-konva'
+import Konva from 'konva'
+import { bounds, isEdge, nearby, ports, resolve, textStyle } from './boardGeometry'
+import type { Board, BoardTool, End, Item, Note, Photo, View } from './model'
+
+export type Point = { x: number; y: number }
+export type CanvasTools = { zoom: (factor: number) => void; fit: () => void; center: () => Point; cancelGesture():void }
+type Props = { board: Board; media: string; selected: string | null; tool: BoardTool;
+  select(id: string | null): void; commit(item:Item,create?:boolean,group?:string):void; endEdit():void; discard(id:string):void; view(view: View): void;
+  edit(id: string): void; drop(files: File[], position: Point): void }
+
+type Gesture = { id:number; origin:Point; screen:Point; startView:View; initial?:Item;
+  mode:'draw'|'move'|'pan'|'endpoint'; tip?:'start'|'end'; value?:Item; moved:boolean }
+function Reference({ item, media }: { item: Photo; media: string }) {
+  const [image, setImage] = useState<HTMLImageElement | undefined>(item.localImage)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (item.localImage) { setImage(item.localImage); return }
+    const img = new window.Image()
+    setFailed(false)
+    img.onload = () => setImage(img)
+    img.onerror = () => setFailed(true)
+    img.src = media + item.key + '.png'
+    return () => { img.onload = null; img.onerror = null }
+  }, [item.key, item.localImage, media])
+  return <>
+    <Rect width={item.width} height={item.height} fill="#303030" cornerRadius={3}/>
+    {image ? <CanvasImage image={image} width={item.width} height={item.height}/> :
+      <Text text={failed ? 'Файл перегляду недоступний' : 'Завантаження…'} width={item.width} padding={8} fill="#ddd"/>}
+    <Text text={item.name} y={item.height+7} width={item.width} wrap="none" ellipsis fontSize={13} fill="#c6c6c6" fontFamily="Segoe UI"/>
+  </>
+}
+
+export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref) {
+  const host = useRef<HTMLDivElement>(null)
+  const stage = useRef<Konva.Stage>(null)
+  const [size, setSize] = useState({ width: 1, height: 1 })
+  const [over, setOver] = useState(false)
+  const [draft,setDraft]=useState<Item|null>(null)
+  const [panPreview,setPanPreview]=useState<View|null>(null)
+  const [pointer,setPointer]=useState<Point|null>(null)
+  const [editing,setEditing]=useState<string|null>(null)
+  const gesture=useRef<Gesture|null>(null)
+  const { board } = props
+  const view = panPreview ?? board.view
+  useLayoutEffect(() => {
+    const element = host.current!
+    const resize = () => setSize({ width: element.clientWidth, height: element.clientHeight })
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const world = (point: Point) => ({ x: (point.x-view.x)/view.scale, y: (point.y-view.y)/view.scale })
+  const center = { x: size.width/2, y: size.height/2 }
+  function zoom(factor: number, pivot: Point) {
+    const scale = Math.max(0.08, Math.min(8, view.scale*factor))
+    const point = world(pivot)
+    props.view({ scale, x: pivot.x-point.x*scale, y: pivot.y-point.y*scale })
+  }
+  useImperativeHandle(ref, () => ({
+    cancelGesture:reset, center: () => world(center), zoom: factor => zoom(factor, center),
+    fit() {
+      const children = stage.current?.find('.board-item') ?? []
+      if (!children.length) { props.view({ x: 80, y: 80, scale: 1 }); return }
+      const bounds = children.map(node => node.getClientRect({ relativeTo: stage.current! }))
+      const left = Math.min(...bounds.map(b => b.x)), top = Math.min(...bounds.map(b => b.y))
+      const width = Math.max(...bounds.map(b => b.x+b.width))-left
+      const height = Math.max(...bounds.map(b => b.y+b.height))-top
+      const scale = Math.max(0.08, Math.min(2, (size.width-90)/Math.max(1,width), (size.height-110)/Math.max(1,height)))
+      props.view({ scale, x: center.x-(left+width/2)*scale, y: center.y-(top+height/2)*scale })
+    }
+  }))
+
+  const items = draft ? board.items.some(i=>i.id===draft.id)
+    ? board.items.map(i=>i.id===draft.id?draft:i) : [...board.items,draft] : board.items
+  const edited=items.find((i):i is Note=>i.kind==='text' && i.id===editing)
+  const selected=items.find(i=>i.id===props.selected)
+  const linking=props.tool==='line'||props.tool==='arrow'||gesture.current?.mode==='endpoint'
+  const hint=linking && pointer ? nearby(pointer,items,view.scale) : null
+
+  function reset(){
+    const active=gesture.current
+    gesture.current=null
+    if(active && host.current?.hasPointerCapture(active.id))host.current.releasePointerCapture(active.id)
+    setDraft(null);setPanPreview(null);setPointer(null)
+  }
+  useEffect(()=>{
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')reset()}
+    window.addEventListener('keydown',escape)
+    window.addEventListener('blur',reset)
+    return ()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',reset)}
+  },[props.tool])
+  function locate(event:MouseEvent) {
+    const scene=stage.current!
+    scene.setPointersPositions(event)
+    const screen=scene.getPointerPosition()!
+    const node=scene.getIntersection(screen)
+    const group=node?.findAncestor('.board-item',true)
+    return {screen, point:scene.getRelativePointerPosition()!, item:board.items.find(i=>i.id===group?.id()), tip:node?.getAttr('tip') as 'start'|'end'|undefined}
+  }
+  function down(e:ReactPointerEvent<HTMLDivElement>){
+    if(!e.isPrimary || e.button!==0 || gesture.current || e.target instanceof HTMLTextAreaElement)return
+    if(document.activeElement instanceof HTMLTextAreaElement)document.activeElement.blur()
+    const {point,screen,item,tip}=locate(e.nativeEvent)
+    const g:Gesture={id:e.pointerId,origin:point,screen,startView:view,mode:'draw',moved:false}
+    if(props.tool==='pan'||(props.tool==='select'&&!item&&!tip)){g.mode='pan';if(props.tool==='select')props.select(null)}
+    else if(props.tool==='select'){
+      const target=tip?selected:item
+      if(!target)return
+      g.initial=target;g.mode=tip?'endpoint':'move';g.tip=tip
+    } else {
+      const id=crypto.randomUUID(), p={x:point.x,y:point.y}
+      switch(props.tool){
+        case 'line':case 'arrow':
+          g.initial={id,kind:props.tool,start:nearby(p,board.items,view.scale).point,end:p};break
+        case 'ink':g.initial={id,kind:'ink',...p,points:[0,0]};break
+        case 'text':g.initial={id,kind:'text',...p,width:1,height:1,text:''};break
+        default:g.initial={id,kind:props.tool,...p,width:1,height:1}
+      }
+    }
+    gesture.current=g
+    host.current!.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  }
+  function track(e:ReactPointerEvent<HTMLDivElement>){
+    const g=gesture.current
+    if(!g){
+      if(linking && !(e.target instanceof HTMLTextAreaElement))setPointer(locate(e.nativeEvent).point)
+      return
+    }
+    if(e.pointerId!==g.id)return
+    const scene=stage.current!
+    scene.setPointersPositions(e.nativeEvent)
+    const screen=scene.getPointerPosition()!
+    const sx=screen.x-g.screen.x, sy=screen.y-g.screen.y
+    if(!g.moved && Math.hypot(sx,sy)<2)return
+    g.moved=true
+    if(g.mode==='pan'){
+      setPanPreview({...g.startView,x:g.startView.x+sx,y:g.startView.y+sy});return
+    }
+    const dx=sx/g.startView.scale,dy=sy/g.startView.scale
+    const p={x:g.origin.x+dx,y:g.origin.y+dy}
+    const original=g.initial!
+    let next:Item
+    if(g.mode==='move'){
+      if(isEdge(original)){
+        const translate=(end:End)=>{const q=resolve(end,board.items);return {x:q.x+dx,y:q.y+dy}}
+        next={...original,start:translate(original.start),end:translate(original.end)}
+      }else next={...original,x:original.x+dx,y:original.y+dy}
+    }else if(isEdge(original)){
+      setPointer(p)
+      next={...original,[g.tip??'end']:nearby(p,board.items,view.scale).point}
+    }else if(original.kind==='ink'){
+      const points=g.value?.kind==='ink'?g.value.points:original.points
+      next={...original,points:[...points,dx,dy]}
+    }else{
+      const w=Math.abs(dx),h=Math.abs(dy)
+      const width=original.kind==='circle'?Math.max(w,h):Math.max(w,1)
+      const height=original.kind==='circle'?width:Math.max(h,1)
+      next={...original,width,height,x:g.origin.x+(dx<0?-width:0),y:g.origin.y+(dy<0?-height:0)}
+    }
+    g.value=next;setDraft(next)
+  }
+  function up(e:ReactPointerEvent<HTMLDivElement>){
+    const g=gesture.current
+    if(!g || g.id!==e.pointerId)return
+    track(e)
+    if(g.mode==='pan' && g.moved){
+      const screen=stage.current!.getPointerPosition()!
+      props.view({...g.startView,x:g.startView.x+screen.x-g.screen.x,y:g.startView.y+screen.y-g.screen.y})
+    }else if(g.value && g.moved){
+      props.commit(g.value,g.mode==='draw');props.select(g.value.id)
+      if(g.mode==='draw' && g.value.kind==='text')setEditing(g.value.id)
+    }else if(g.mode==='move' && g.initial)props.select(g.initial.id)
+    reset()
+  }
+  function finishText(){
+    props.endEdit()
+    setEditing(null)
+    if(edited && !edited.text.trim())props.discard(edited.id)
+  }
+  return <div ref={host} className={'canvas '+(props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(over?'drag-over':'')}
+    onPointerDown={down} onPointerMove={track} onPointerUp={up}
+    onPointerCancel={reset} onLostPointerCapture={()=>{if(gesture.current)reset()}}
+    onPointerLeave={()=>{if(!gesture.current)setPointer(null)}}
+    onDoubleClick={e=>{
+      if(props.tool!=='select'||e.target instanceof HTMLTextAreaElement)return
+      const {item}=locate(e.nativeEvent)
+      if(item?.kind==='text')setEditing(item.id)
+      else if(item?.kind==='image')props.edit(item.id)
+    }}
+    onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';setOver(true)}}
+    onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setOver(false)}}
+    onDrop={e=>{e.preventDefault();setOver(false);const files=Array.from(e.dataTransfer.files)
+      if(files.length)props.drop(files,locate(e.nativeEvent).point)}}>
+    <Stage ref={stage} width={size.width} height={size.height} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
+      onWheel={e=>{e.evt.preventDefault();if(gesture.current)return
+        const pivot=stage.current!.getPointerPosition();if(pivot)zoom(Math.exp(-Math.max(-150,Math.min(150,e.evt.deltaY))*.0025),pivot)}}>
+      <Layer>{items.map(item=>{
+        const active=props.selected===item.id
+        const color=active?'#ffffff':'#c9c9c9'
+        if(isEdge(item)){
+          const a=resolve(item.start,items),b=resolve(item.end,items)
+          const LineShape=item.kind==='arrow'?Arrow:Line
+          return <Group key={item.id} id={item.id} name="board-item">
+            <LineShape points={[a.x,a.y,b.x,b.y]} stroke={color} fill={color} strokeWidth={2} hitStrokeWidth={14/view.scale}
+              pointerLength={12} pointerWidth={10}/>
+          </Group>
+        }
+        const box=bounds(item)
+        return <Group key={item.id} id={item.id} name="board-item" x={item.x} y={item.y}>
+          {item.kind==='image'?<Reference item={item} media={props.media}/>:
+            item.kind==='text'?<><Rect width={item.width} height={box!.height} fill="transparent"/><Text {...textStyle} visible={editing!==item.id} width={item.width} text={item.text} fill="#eee"/></>:
+            item.kind==='ink'?<Line points={item.points} stroke={color} strokeWidth={3} hitStrokeWidth={14/view.scale} lineCap="round" lineJoin="round"/>:
+            item.kind==='rect'?<Rect width={item.width} height={item.height} fill="#303030" stroke={color} strokeWidth={2}/>:
+            <Circle x={item.width/2} y={item.height/2} radius={item.width/2} fill="#303030" stroke={color} strokeWidth={2}/>}
+          {box && (active || (item.kind==='text' && draft?.id===item.id)) &&
+            <Rect listening={false} x={-3} y={-3} width={box.width+6} height={box.height+6} stroke="#ddd" strokeWidth={1} strokeScaleEnabled={false}/>}
+        </Group>
+      })}
+      {hint?.owner && ports(hint.owner).map(p=><Circle key={p.anchor!.side} x={p.x} y={p.y} radius={5/view.scale}
+        listening={false} fill={p.anchor!.side===hint.point.anchor?.side?'#fff':'#555'} stroke="#fff" strokeWidth={1/view.scale}/>)}
+      {selected && props.tool==='select' && isEdge(selected) && (['start','end'] as const).map(tip=>{
+        const p=resolve(selected[tip],items)
+        return <Circle key={tip} tip={tip} x={p.x} y={p.y} radius={5/view.scale} fill="#222" stroke="#fff" strokeWidth={2/view.scale} hitStrokeWidth={10/view.scale}/>
+      })}</Layer>
+    </Stage>
+    {edited && <textarea key={edited.id} autoFocus aria-label="Текст на дошці" className="board-text-editor"
+      style={{left:view.x+edited.x*view.scale,top:view.y+edited.y*view.scale,width:edited.width*view.scale,
+        height:bounds(edited)!.height*view.scale,fontSize:textStyle.fontSize*view.scale,padding:textStyle.padding*view.scale}}
+      value={edited.text} onChange={e=>props.commit({...edited,text:e.target.value},false,edited.id)} onBlur={finishText}
+      onKeyDown={e=>{if(e.key==='Escape'||(e.ctrlKey&&e.key==='Enter')){e.preventDefault();e.currentTarget.blur()}}}/>}
+    {over&&<span className="drop-label">Відпусти, щоб додати на дошку</span>}
+  </div>
+})
