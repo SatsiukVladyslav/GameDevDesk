@@ -1,4 +1,4 @@
-param([string]$Destination = (Join-Path $PSScriptRoot 'releases\0.5.9\win-x64'))
+param([string]$Destination = (Join-Path $PSScriptRoot 'releases\0.6.0\win-x64'))
 $ErrorActionPreference = 'Stop'
 Push-Location (Join-Path $PSScriptRoot 'ui')
 try {

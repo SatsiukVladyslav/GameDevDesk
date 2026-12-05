@@ -20,10 +20,10 @@ jobs:
         run: |
           $version = (Get-Content ui/package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and app version must match' }
-          ./build.ps1 -Destination "$env:RUNNER_TEMP/leveldesk"
-          Compress-Archive -Path "$env:RUNNER_TEMP/leveldesk/*" -DestinationPath LevelDesk-win-x64.zip
+          ./build.ps1 -Destination "$env:RUNNER_TEMP/gamedevdesk"
+          Compress-Archive -Path "$env:RUNNER_TEMP/gamedevdesk/*" -DestinationPath GameDevDesk-win-x64.zip
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME LevelDesk-win-x64.zip --verify-tag --generate-notes --title "LevelDesk $env:GITHUB_REF_NAME"
+        run: gh release create $env:GITHUB_REF_NAME GameDevDesk-win-x64.zip --verify-tag --generate-notes --title "GameDevDesk $env:GITHUB_REF_NAME"

@@ -113,7 +113,7 @@ public partial class MainWindow : Window
             core.WebMessageReceived += OnMessage;
             core.Navigate($"https://{AppHost}/index.html");
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не вдалося запустити LevelDesk"); Close(); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Не вдалося запустити GameDevDesk"); Close(); }
     }
 
     private void ServePreview(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
@@ -172,7 +172,7 @@ public partial class MainWindow : Window
                         result = Activate(ProjectStore.Create(folder.FolderName, Text("name")));
                     break;
                 case "open":
-                    var dialog = new OpenFileDialog { Filter = "Проєкт LevelDesk|*.leveldesk", Title = "Відкрити проєкт" };
+                    var dialog = new OpenFileDialog { Filter = "Проєкт GameDevDesk|*.leveldesk", Title = "Відкрити проєкт" };
                     if (dialog.ShowDialog(this) == true) result = Open(dialog.FileName);
                     break;
                 case "recent": result = Open(Text("file")); break;
@@ -223,7 +223,7 @@ public partial class MainWindow : Window
             finally { File.Delete(temp); }
             ReleaseProject();
             project = next;
-            Title = $"{next.Title} · LevelDesk";
+            Title = $"{next.Title} · GameDevDesk";
             return snapshot;
         }
         catch { next.Dispose(); throw; }
@@ -233,7 +233,7 @@ public partial class MainWindow : Window
         if (project == null) return;
         project.Dispose();
         project = null;
-        Title = "LevelDesk";
+        Title = "GameDevDesk";
     }
     private record RecentProject(string Title, string File);
     private static List<RecentProject> Recent()

@@ -1,10 +1,12 @@
-# LevelDesk
+# GameDevDesk
 
-<img src="ui/public/app-icon.png" alt="LevelDesk app icon" width="64" height="64">
+**Your entire game development workspace.**
 
-LevelDesk is a local Windows workspace for game and level designers. Keep visual references, design docs, gameplay tables, tasks, and schedules together in one project.
+<img src="ui/public/app-icon.png" alt="GameDevDesk app icon" width="64" height="64">
 
-**[Download for Windows](https://github.com/SatsiukVladyslav/LevelDesk/releases/latest/download/LevelDesk-win-x64.zip)** · [All releases](https://github.com/SatsiukVladyslav/LevelDesk/releases) · [Share feedback](https://github.com/SatsiukVladyslav/LevelDesk/discussions) · [Report a bug](https://github.com/SatsiukVladyslav/LevelDesk/issues/new)
+Keep visual references, game design documents, diagrams, tasks, and timelines together in one local Windows project.
+
+**[Download for Windows](https://github.com/SatsiukVladyslav/GameDevDesk/releases/latest/download/GameDevDesk-win-x64.zip)** · [All releases](https://github.com/SatsiukVladyslav/GameDevDesk/releases) · [Share feedback](https://github.com/SatsiukVladyslav/GameDevDesk/discussions) · [Report a bug](https://github.com/SatsiukVladyslav/GameDevDesk/issues/new)
 
 ## What you can do
 
@@ -18,18 +20,18 @@ LevelDesk is a local Windows workspace for game and level designers. Keep visual
 ## Getting started
 
 1. Download and extract the Windows x64 ZIP into a folder.
-2. Launch LevelDesk.exe from that folder. LevelDesk requires the .NET 10 Desktop Runtime and WebView2 Runtime.
+2. Launch GameDevDesk.exe from that folder. GameDevDesk requires the .NET 10 Desktop Runtime and WebView2 Runtime.
 3. Create a project and select where to store it. Choose a level in the sidebar to open its board or add a document, table, task board, or timeline.
 
 Use the menu beside a sidebar tab to delete it. A deleted board can be replaced with a new empty board through the level’s Add menu.
 
-LevelDesk 0.5.8 upgrades project files to format 6 and keeps the calendar date of each existing deadline. Keep a copy of your project folder if you need to open it in an earlier version.
+GameDevDesk opens existing .leveldesk projects and retains your recent projects and window settings. Project format 6 uses date-only task deadlines.
 
-Projects are stored locally. To move or back up a project, close it and copy the entire project folder, including the assets directory. On a normal exit, LevelDesk remembers your last project and page, as well as the window position and size.
+Projects are stored locally. To move or back up a project, close it and copy the entire project folder, including the assets directory. On a normal exit, GameDevDesk remembers your last project and page, as well as the window position and size.
 
 ## Feedback
 
-Use [Discussions](https://github.com/SatsiukVladyslav/LevelDesk/discussions) to ask questions, share feedback, or suggest features. For reproducible bugs, [open an issue](https://github.com/SatsiukVladyslav/LevelDesk/issues/new) and include your LevelDesk version, Windows version, and steps to reproduce the problem.
+Use [Discussions](https://github.com/SatsiukVladyslav/GameDevDesk/discussions) to ask questions, share feedback, or suggest features. For reproducible bugs, [open an issue](https://github.com/SatsiukVladyslav/GameDevDesk/issues/new) and include your GameDevDesk version, Windows version, and steps to reproduce the problem.
 
 ## Building from source
 

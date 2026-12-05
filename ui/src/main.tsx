@@ -22,7 +22,7 @@ const boardTools = [
   ['rect','Прямокутник',Square], ['circle','Коло',Circle]
 ] as const
 
-function Brand() { return <span className="brand"><img className="mark" src="/app-icon.png" alt=""/>LevelDesk</span> }
+function Brand() { return <span className="brand"><img className="mark" src="/app-icon.png" alt=""/>GameDevDesk</span> }
 function Tool({title,children,action,active=false}:{title:string;children:ReactNode;action():void;active?:boolean}) {
   return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} onClick={action}>{children}</button>
 }
@@ -359,7 +359,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.9</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.6.0</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>
