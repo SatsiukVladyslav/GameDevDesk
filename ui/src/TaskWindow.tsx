@@ -14,7 +14,7 @@ export function TaskWindow({task,update,close}:{task:Task;update(fields:Partial<
         setTitle(value)
         if(value.trim())update({title:value.trim()})
       }} onBlur={()=>setTitle(task.title)}/></label>
-      <label>Дедлайн<input type="datetime-local" value={due} onChange={e=>{
+      <label>Дедлайн<input type="date" max="9999-12-31" value={due} onChange={e=>{
         const value=e.target.value
         setDue(value)
         if(value && e.target.validity.valid)update({due:value})

@@ -5,7 +5,7 @@ import { TaskWindow } from './TaskWindow'
 import type { Material, Phase, Task, TimelineContent } from './material'
 
 const dayMs=86400000
-const dayNumber=(iso:string)=>Date.parse(iso.slice(0,10)+'T00:00:00Z')/dayMs
+const dayNumber=(iso:string)=>Date.parse(iso+'T00:00:00Z')/dayMs
 const isoDay=(day:number)=>new Date(Math.floor(day)*dayMs).toISOString().slice(0,10)
 const weekStart=(day:number)=>day-(new Date(day*dayMs).getUTCDay()+6)%7
 const weekday=new Intl.DateTimeFormat('uk-UA',{weekday:'short',month:'short',timeZone:'UTC'})
@@ -103,7 +103,7 @@ export function Timeline({content,change,boards,save}:Props){
       return
     }
     const [a,b]=range(row,g.mode,g.offset)
-    if(row.task)update(row,{due:isoDay(a)+row.task.due.slice(10)})
+    if(row.task)update(row,{due:isoDay(a)})
     else change({...content,phases:content.phases.map(p=>p.id===row.id?{...p,start:isoDay(a),end:isoDay(b)}:p)})
   }
   const pct=(day:number)=>(day-view)*100/7+'%'

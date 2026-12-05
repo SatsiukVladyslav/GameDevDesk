@@ -359,7 +359,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.7</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.8</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>

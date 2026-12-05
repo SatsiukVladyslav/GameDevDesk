@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
 
 namespace LevelDesk;
@@ -28,7 +30,7 @@ internal sealed class ProjectStore : IDisposable
             Execute("PRAGMA locking_mode=EXCLUSIVE");
             Execute("BEGIN EXCLUSIVE");
             int version = Convert.ToInt32(Scalar("PRAGMA user_version"));
-            if (!create && (Convert.ToInt32(Scalar("PRAGMA application_id")) != FormatId || version is < 1 or > 5))
+            if (!create && (Convert.ToInt32(Scalar("PRAGMA application_id")) != FormatId || version is < 1 or > 6))
                 throw new InvalidDataException("Формат або версія проєкту не підтримується.");
             if (create)
             {
@@ -49,7 +51,8 @@ internal sealed class ProjectStore : IDisposable
                     """);
             }
             if (version == 2) ConvertTablesToGrids();
-            if (version < 5) Execute("PRAGMA user_version=5");
+            if (version == 5) ConvertTaskDeadlinesToDates();
+            if (version < 6) Execute("PRAGMA user_version=6");
             Title = (string)Scalar("SELECT title FROM project");
             Execute("COMMIT");
         }
@@ -180,13 +183,46 @@ internal sealed class ProjectStore : IDisposable
             });
     }
 
+    private void ConvertTaskDeadlinesToDates()
+    {
+        var boards = new List<(string Id, string Content)>();
+        using (var query = Command("SELECT id,content FROM materials WHERE json_extract(content,'$.kind')='tasks'"))
+        using (var reader = query.ExecuteReader())
+            while (reader.Read()) boards.Add((reader.GetString(0), reader.GetString(1)));
+
+        foreach (var (id, content) in boards)
+        {
+            var board = JsonNode.Parse(content)!.AsObject();
+            bool changed = false;
+            foreach (var category in board["categories"]!.AsArray())
+            foreach (var card in category!["cards"]!.AsArray())
+            {
+                var deadline = card!["due"]!.GetValue<string>();
+                string date = deadline.Split('T', 2)[0];
+                if (!IsDate(date)) throw new InvalidDataException("Некоректна дата дедлайну.");
+                if (date == deadline) continue;
+                card["due"] = date;
+                changed = true;
+            }
+            if (changed)
+                Execute("UPDATE materials SET content=$content WHERE id=$id", ("$content", board.ToJsonString()), ("$id", id));
+        }
+    }
+
+    private static bool IsDate(string? date) =>
+        DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    private static bool HasDateDeadlines(JsonElement content) =>
+        content.GetProperty("categories").EnumerateArray().All(category =>
+            category.GetProperty("cards").EnumerateArray().All(card => IsDate(card.GetProperty("due").GetString())));
+
     public void SaveMaterial(JsonElement material)
     {
         var content = material.GetProperty("content");
         switch (content.GetProperty("kind").GetString())
         {
             case "document" when content.GetProperty("blocks").ValueKind == JsonValueKind.Array:
-            case "tasks" when content.GetProperty("categories").ValueKind == JsonValueKind.Array:
+            case "tasks" when HasDateDeadlines(content):
             case "timeline" when content.GetProperty("phases").ValueKind == JsonValueKind.Array:
             case "table" when IsGrid(content):
                 break;

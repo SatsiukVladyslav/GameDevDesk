@@ -1,12 +1,12 @@
 import { useEffect, useState, type DragEvent } from 'react'
-import { Plus, Clock3, Trash2, Ellipsis } from 'lucide-react'
+import { Plus, CalendarDays, Trash2, Ellipsis } from 'lucide-react'
 import { TaskWindow } from './TaskWindow'
 import type { Category, Task, TasksContent } from './material'
 
 export function localDay(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
 }
-const formatDue = new Intl.DateTimeFormat('uk-UA', {day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+const formatDue = new Intl.DateTimeFormat('uk-UA', {day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 
 type Slot = { column:string; before:string|null }
 type CardDraft = { column:string; card:Task }
@@ -89,7 +89,7 @@ export function TaskBoard({content, change}:{content:TasksContent; change(value:
       setDraft(null)
     }}>
       <input required autoFocus aria-label="Назва таски" placeholder="Назва таски" value={card.title} onChange={e=>update({title:e.target.value})}/>
-      <label>Дедлайн<input required type="datetime-local" value={card.due} onChange={e=>update({due:e.target.value})}/></label>
+      <label>Дедлайн<input required type="date" max="9999-12-31" value={card.due} onChange={e=>update({due:e.target.value})}/></label>
       <div><button type="submit">Зберегти</button><button type="button" onClick={()=>setDraft(null)}>Скасувати</button></div>
     </form>
   }
@@ -126,11 +126,11 @@ export function TaskBoard({content, change}:{content:TasksContent; change(value:
           
         }}
         onContextMenu={e=>{e.preventDefault();setOptions(null);setDraft(null);e.currentTarget.focus();select(card.id);setMenu({id:card.id,x:Math.min(e.clientX,window.innerWidth-180),y:Math.min(e.clientY,window.innerHeight-100)})}}>
-        <strong>{card.title}</strong><small><Clock3 size={13}/>{formatDue.format(new Date(card.due))}</small>
+        <strong>{card.title}</strong><small><CalendarDays size={13}/>{formatDue.format(new Date(card.due))}</small>
       </button></div>)}
     {drag&&slot?.column===c.id&&!slot.before&&<div className="kanban-slot"/>}
     {draft?.column===c.id ? editor():<button className="add-task" aria-label={'Додати таску в '+c.name} onClick={()=>{
-      setDraft({column:c.id,card:{id:crypto.randomUUID(),title:'',due:localDay()+'T18:00'}})
+      setDraft({column:c.id,card:{id:crypto.randomUUID(),title:'',due:localDay()}})
     }}><Plus size={16}/>Таска</button>}
   </section>)}
   {category===null?<button onClick={()=>setCategory('')}><Plus size={16}/>Категорія</button>:
