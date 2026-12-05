@@ -42,6 +42,29 @@ export function nearby(at:Point,items:Item[],scale:number) {
   }
   return {point:snapped,owner}
 }
+export function moveSelection(items:Item[], ids:ReadonlySet<string>, by:Point):Item[] {
+  if (!by.x && !by.y) return items
+
+  function translateEnd(end:End):End {
+    const point = resolve(end, items)
+    if (ids.size > 1 && end.anchor) {
+      if (!ids.has(end.anchor.id)) return end
+      return {...end, x:point.x+by.x, y:point.y+by.y}
+    }
+    return {x:point.x+by.x, y:point.y+by.y}
+  }
+
+  return items.map(item=>{
+    if (!ids.has(item.id)) return item
+    if (!isEdge(item)) return {...item, x:item.x+by.x, y:item.y+by.y}
+
+    const start = translateEnd(item.start)
+    const end = translateEnd(item.end)
+    if (start === item.start && end === item.end) return item
+    return {...item,start,end}
+  })
+}
+
 export function withoutItem(board:Board,id:string):Board {
   function detach(end:End):End {
     if(end.anchor?.id!==id)return end

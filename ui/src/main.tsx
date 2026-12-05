@@ -5,7 +5,7 @@ import { Canvas, type CanvasTools, type Point } from './Canvas'
 import { blank, call, type Board, type BoardTool, type ImportResult, type Item, type Photo, type Project, type Recent } from './model'
 import { ProjectSaver } from './save'
 import { Circle, Square, MoveUpRight, Slash, Table2 } from 'lucide-react'
-import { withoutItem } from './boardGeometry'
+import { moveSelection, withoutItem } from './boardGeometry'
 import { LevelTree } from './LevelTree'
 import { DocumentEditor } from './DocumentEditor'
 import { TableEditor } from './TableEditor'
@@ -54,10 +54,6 @@ function App(){
   const selected=selection.size===1?selection.values().next().value??null:null
   const [temporaryHand,setTemporaryHand]=useState(false)
   function select(id:string|null){setSelection(new Set(id?[id]:[]))}
-  function pointerPan(active:boolean){
-    setTemporaryHand(active)
-    if(!active)setTool('select')
-  }
   const [tool,setTool]=useState<BoardTool>('select'), [sidebar,setSidebar]=useState(true)
   const [dialog,setDialog]=useState<Dialog|null>(null)
   const [error,setError]=useState(''), [busy,setBusy]=useState(false), working=useRef(false)
@@ -161,7 +157,7 @@ function App(){
       if(p){undoHistory.current.clear();install(p);choose(p.levels[0].id);setDialog(null);setStatus('saved')}
     })
   }
-  function home(){void run(async()=>{await finishImports();await saver.flush();const list=await call<Recent[]>('leave');undoHistory.current.clear();install(null);choose('');setRecent(list)})}
+  function home(){canvas.current?.finishText();void run(async()=>{await finishImports();await saver.flush();const list=await call<Recent[]>('leave');undoHistory.current.clear();install(null);choose('');setRecent(list)})}
   useEffect(()=>{
     void run(async()=>{
       const startup=await call<{recent:Recent[];session?:{File:string;LevelId:string;MaterialId:string|null}}>('home')
@@ -299,33 +295,63 @@ function App(){
     change(board=>Array.from(selection).reduce(withoutItem,board),activeId.current,true)
     select(null)
   }
-  function commitDrawing(next:Item,create=false,group?:string){
+  function commitDrawing(next:Item,create=false){
     if(create){change(b=>({...b,items:[...b.items,next]}),activeId.current,true);return}
-    updateItem(next.id,item=>item.kind==='image' && next.kind==='image'
-      ? {...item,x:next.x,y:next.y}
-      : next,group)
+    updateItem(next.id,()=>next)
+  }
+  function moveBoardItems(ids:ReadonlySet<string>,by:Point){
+    change(board=>{
+      const items=moveSelection(board.items,ids,by)
+      return items.every((item,index)=>item===board.items[index])?board:{...board,items}
+    },activeId.current,true)
+  }
+  function activateTool(next:BoardTool){
+    canvas.current?.finishText()
+    canvas.current?.cancelGesture()
+    setTool(next)
+    if(next!=='select'&&next!=='pan')select(null)
   }
   useEffect(()=>{
     function onKey(e:KeyboardEvent){
-      if(working.current||dialog||!current.current)return
-      if(e.ctrlKey&&e.code==='KeyS'){e.preventDefault();void saver.flush().catch(()=>{});return}
+      if(working.current||dialog||!current.current||e.isComposing||e.key==='Process')return
+      if(e.ctrlKey&&!e.altKey&&!e.metaKey&&e.code==='KeyS'){
+        e.preventDefault()
+        canvas.current?.finishText()
+        void saver.flush().catch(()=>{})
+        return
+      }
       if(!material && !level?.board.hidden && e.key==='Escape'){
+        activateTool('select')
         select(null)
-        setTool('select')
         return
       }
       if(material||level?.board.hidden||(e.target instanceof HTMLElement&&e.target.closest('input:not([type=range]),textarea,select,[contenteditable]')))return
-      if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'){e.preventDefault();undo()}
-      else if(e.ctrlKey&&e.code==='KeyV'){e.preventDefault();importImages('paste')}
-      else if(e.key==='Delete'){e.preventDefault();remove()}
-      else if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&e.key.toLowerCase()==='t'){e.preventDefault();setTool('text');select(null)}
-      else if(e.code==='KeyH')setTool('pan')
-      else if(e.code==='KeyV')setTool('select')
-      else if(e.code==='KeyF')canvas.current?.fit()
+      if(e.altKey||e.metaKey)return
+      if(e.ctrlKey){
+        if(e.shiftKey)return
+        switch(e.code){
+          case 'KeyA':
+            e.preventDefault()
+            activateTool('select')
+            setSelection(new Set(level?.board.items.map(item=>item.id)))
+            break
+          case 'KeyZ': e.preventDefault();undo();break
+          case 'KeyV': e.preventDefault();importImages('paste');break
+        }
+        return
+      }
+      switch(e.code){
+        case 'Delete': e.preventDefault();remove();break
+        case 'KeyT': e.preventDefault();activateTool('text');break
+        case 'KeyH': e.preventDefault();activateTool('pan');break
+        case 'KeyV': e.preventDefault();activateTool('select');break
+        case 'KeyF': e.preventDefault();canvas.current?.fit();break
+      }
     }
     function close(){
       if(working.current){setError('Зачекай, доки завершиться поточна операція, і закрий вікно ще раз.');return}
       if(dialog){setError('Збережи або скасуй введення перед закриттям.');return}
+      canvas.current?.finishText()
       void run(async()=>{await finishImports();await saver.flush();await call('close',{levelId,materialId})})
     }
     window.addEventListener('keydown',onKey);window.addEventListener('desk-close',close)
@@ -333,7 +359,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.6</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.7</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>
@@ -363,11 +389,11 @@ function App(){
            material?.content.kind==='timeline'?<Timeline key={material.id} content={material.content} change={changeContent}
              boards={project.materials.filter(m=>m.levelId===level.id)} save={saveMaterial}/>:
            level.board.hidden?<div className="surface"><button className="restore-board" onClick={()=>toggleBoard(levelId,true)}><Plus/>Додати дошку</button></div>:
-           <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} selection={selection} selectMany={ids=>setSelection(new Set(ids))} pointerPan={pointerPan} tool={temporaryHand?'pan':tool} select={select}
-            commit={commitDrawing} endEdit={()=>{editGroup.current=null}} discard={discard} edit={edit} view={view=>change(b=>({...b,view}))} drop={(f,p)=>importImages('drop',f,p)}/>
+           <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} selection={selection} selectMany={ids=>setSelection(new Set(ids))} pointerPan={setTemporaryHand} tool={tool} select={select}
+            commit={commitDrawing} move={moveBoardItems} usePointer={()=>setTool('select')} discard={discard} edit={edit} view={view=>change(b=>({...b,view}))} drop={(f,p)=>importImages('drop',f,p)}/>
             <div role="toolbar" aria-label="Інструменти дошки" className="float board-dock">
               <Tool title={sidebar?'Згорнути рівні':'Показати рівні'} action={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}</Tool><i/>
-              {boardTools.map(([id,label,Icon])=><Tool key={id} title={label} active={id===(temporaryHand?'pan':tool)} action={()=>{setTool(id);select(null)}}><Icon/></Tool>)}
+              {boardTools.map(([id,label,Icon])=><Tool key={id} title={label} active={id===(temporaryHand?'pan':tool)} action={()=>activateTool(id)}><Icon/></Tool>)}
               <Tool title="Додати зображення" action={()=>importImages('images')}><ImagePlus/></Tool>
               <Tool title="Вставити з буфера (Ctrl+V)" action={()=>importImages('paste')}><ClipboardPaste/></Tool><i/><Tool title="Зменшити" action={()=>canvas.current?.zoom(1/1.25)}><Minus/></Tool><span>{Math.round(level.board.view.scale*100)}%</span><Tool title="Збільшити" action={()=>canvas.current?.zoom(1.25)}><Plus/></Tool><i/><Tool title="Вмістити дошку (F)" action={()=>canvas.current?.fit()}><Maximize/></Tool></div>
           </div>}

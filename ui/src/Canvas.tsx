@@ -1,17 +1,20 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Arrow, Circle, Line, Group, Image as CanvasImage, Layer, Rect, Stage, Text } from 'react-konva'
 import Konva from 'konva'
-import { bounds, isEdge, nearby, ports, resolve, textStyle } from './boardGeometry'
-import type { Board, BoardTool, End, Item, Note, Photo, View } from './model'
+import { bounds, isEdge, moveSelection, nearby, ports, resolve, textStyle } from './boardGeometry'
+import type { Board, BoardTool, Item, Note, Photo, View } from './model'
 
 export type Point = { x: number; y: number }
-export type CanvasTools = { zoom: (factor: number) => void; fit: () => void; center: () => Point; cancelGesture():void }
+export type CanvasTools = { zoom: (factor: number) => void; fit: () => void; center: () => Point; cancelGesture():void; finishText():void }
 type Props = { board: Board; media: string; selected: string | null; selection:ReadonlySet<string>; selectMany(ids:string[]):void; pointerPan(active:boolean):void; tool: BoardTool;
-  select(id: string | null): void; commit(item:Item,create?:boolean,group?:string):void; endEdit():void; discard(id:string):void; view(view: View): void;
+  select(id: string | null): void; commit(item:Item,create?:boolean):void; move(ids:ReadonlySet<string>, by:Point):void; usePointer():void; discard(id:string):void; view(view: View): void;
   edit(id: string): void; drop(files: File[], position: Point): void }
 
 type Gesture = { id:number; origin:Point; screen:Point; startView:View; initial?:Item;
-  mode:'draw'|'move'|'pan'|'endpoint'|'marquee'; middle?:boolean; rectangle?:{x:number;y:number;width:number;height:number}; tip?:'start'|'end'; value?:Item; moved:boolean }
+  mode:'draw'|'move'|'pan'|'endpoint'|'marquee'; middle?:boolean; rectangle?:{x:number;y:number;width:number;height:number}; tip?:'start'|'end'; value?:Item; moved:boolean; ids?:ReadonlySet<string>; offset?:Point; toggle?:boolean }
+type TextEdit = { item:Note; create:boolean }
+type MovePreview = { ids:ReadonlySet<string>; offset:Point }
+
 function Reference({ item, media }: { item: Photo; media: string }) {
   const [image, setImage] = useState<HTMLImageElement | undefined>(item.localImage)
   const [failed, setFailed] = useState(false)
@@ -40,11 +43,17 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const [draft,setDraft]=useState<Item|null>(null)
   const [panPreview,setPanPreview]=useState<View|null>(null)
   const [pointer,setPointer]=useState<Point|null>(null)
-  const [editing,setEditing]=useState<string|null>(null)
+  const [editing,setEditing]=useState<TextEdit|null>(null)
+  const editingRef=useRef<TextEdit|null>(null)
+  const [movement,setMovement]=useState<MovePreview|null>(null)
   const [marquee,setMarquee]=useState<Gesture["rectangle"]>()
   const gesture=useRef<Gesture|null>(null)
   const { board } = props
   const view = panPreview ?? board.view
+  function setTextEdit(next:TextEdit|null){
+    editingRef.current=next
+    setEditing(next)
+  }
   useLayoutEffect(() => {
     const element = host.current!
     const resize = () => setSize({ width: element.clientWidth, height: element.clientHeight })
@@ -61,7 +70,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     props.view({ scale, x: pivot.x-point.x*scale, y: pivot.y-point.y*scale })
   }
   useImperativeHandle(ref, () => ({
-    cancelGesture:reset, center: () => world(center), zoom: factor => zoom(factor, center),
+    cancelGesture:reset, finishText, center: () => world(center), zoom: factor => zoom(factor, center),
     fit() {
       const children = stage.current?.find('.board-item') ?? []
       if (!children.length) { props.view({ x: 80, y: 80, scale: 1 }); return }
@@ -74,9 +83,11 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     }
   }))
 
-  const items = draft ? board.items.some(i=>i.id===draft.id)
-    ? board.items.map(i=>i.id===draft.id?draft:i) : [...board.items,draft] : board.items
-  const edited=items.find((i):i is Note=>i.kind==='text' && i.id===editing)
+  let items = movement ? moveSelection(board.items,movement.ids,movement.offset) : board.items
+  const previewItem = draft ?? editing?.item
+  if(previewItem)items=items.some(i=>i.id===previewItem.id)
+    ? items.map(i=>i.id===previewItem.id?previewItem:i) : [...items,previewItem]
+  const edited=editing?.item
   const selected=items.find(i=>i.id===props.selected)
   const linking=props.tool==='line'||props.tool==='arrow'||gesture.current?.mode==='endpoint'
   const hint=linking && pointer ? nearby(pointer,items,view.scale) : null
@@ -92,14 +103,13 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     if(active && host.current?.hasPointerCapture(active.id))host.current.releasePointerCapture(active.id)
     if(active?.middle)props.pointerPan(false)
     setMarquee(undefined)
+    setMovement(null)
     setDraft(null);setPanPreview(null);setPointer(null)
   }
   useEffect(()=>{
-    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')reset()}
-    window.addEventListener('keydown',escape)
     window.addEventListener('blur',reset)
-    return ()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',reset)}
-  },[props.tool])
+    return ()=>window.removeEventListener('blur',reset)
+  },[props.pointerPan])
   function locate(event:MouseEvent) {
     const scene=stage.current!
     scene.setPointersPositions(event)
@@ -110,17 +120,26 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   }
   function down(e:ReactPointerEvent<HTMLDivElement>){
     if(!e.isPrimary || (e.button!==0 && e.button!==1) || gesture.current || (e.button===0 && e.target instanceof HTMLTextAreaElement))return
-    if(document.activeElement instanceof HTMLTextAreaElement)document.activeElement.blur()
+    if(e.button===0 && editingRef.current){
+      e.preventDefault()
+      finishText()
+      return
+    }
+    if(e.button===0)host.current?.focus({preventScroll:true})
     const {point,screen,item,tip}=locate(e.nativeEvent)
     const g:Gesture={id:e.pointerId,origin:point,screen,startView:view,mode:'draw',moved:false}
     if(e.button===1){
       g.mode='pan';g.middle=true;props.pointerPan(true)
     }else if(props.tool==='pan')g.mode='pan'
-    else if(props.tool==='select'&&!item&&!tip){g.mode='marquee';props.select(null)}
+    else if(props.tool==='select'&&!item&&!tip){g.mode='marquee'}
     else if(props.tool==='select'){
       const target=tip?selected:item
       if(!target)return
       g.initial=target;g.mode=tip?'endpoint':'move';g.tip=tip
+      if(!tip){
+        g.ids=props.selection.has(target.id)?props.selection:new Set([target.id])
+        g.toggle=e.shiftKey
+      }
     } else {
       const id=crypto.randomUUID(), p={x:point.x,y:point.y}
       switch(props.tool){
@@ -146,7 +165,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     scene.setPointersPositions(e.nativeEvent)
     const screen=scene.getPointerPosition()!
     const sx=screen.x-g.screen.x, sy=screen.y-g.screen.y
-    if(!g.moved && Math.hypot(sx,sy)<2)return
+    if(!g.moved && Math.hypot(sx,sy)<4)return
     g.moved=true
     if(g.mode==='pan'){
       setPanPreview({...g.startView,x:g.startView.x+sx,y:g.startView.y+sy});return
@@ -158,14 +177,15 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
       g.rectangle=rectangle;setMarquee(rectangle)
       return
     }
+    if(g.mode==='move'){
+      const offset={x:dx,y:dy}
+      g.offset=offset
+      setMovement({ids:g.ids!,offset})
+      return
+    }
     const original=g.initial!
     let next:Item
-    if(g.mode==='move'){
-      if(isEdge(original)){
-        const translate=(end:End)=>{const q=resolve(end,board.items);return {x:q.x+dx,y:q.y+dy}}
-        next={...original,start:translate(original.start),end:translate(original.end)}
-      }else next={...original,x:original.x+dx,y:original.y+dy}
-    }else if(isEdge(original)){
+    if(isEdge(original)){
       setPointer(p)
       next={...original,[g.tip??'end']:nearby(p,board.items,view.scale).point}
     }else if(original.kind==='ink'){
@@ -186,25 +206,49 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     if(g.mode==='pan' && g.moved){
       const screen=stage.current!.getPointerPosition()!
       props.view({...g.startView,x:g.startView.x+screen.x-g.screen.x,y:g.startView.y+screen.y-g.screen.y})
-    }else if(g.rectangle){
-      props.selectMany(inRectangle(g.rectangle))
-    }else if(g.value && g.moved){
-      props.commit(g.value,g.mode==='draw');props.select(g.value.id)
-      if(g.mode==='draw' && g.value.kind==='text')setEditing(g.value.id)
-    }else if(g.mode==='draw' && g.initial?.kind==='text'){
-      props.commit(g.initial,true)
-      props.select(g.initial.id)
-      setEditing(g.initial.id)
-    }else if(g.mode==='move' && g.initial)props.select(g.initial.id)
+    }else if(g.mode==='marquee'){
+      props.selectMany(g.rectangle?inRectangle(g.rectangle):[])
+    }else if(g.mode==='move' && g.initial && g.ids){
+      const id=g.initial.id
+      if(g.offset){
+        props.move(g.ids,g.offset)
+        props.selectMany(Array.from(g.ids))
+      }else if(g.toggle){
+        const next=new Set(props.selection)
+        if(next.has(id))next.delete(id)
+        else next.add(id)
+        props.selectMany(Array.from(next))
+      }else if(!props.selection.has(id))props.select(id)
+    }else if(g.mode==='draw'){
+      const item=g.value??g.initial
+      if(item?.kind==='text'){
+        props.select(item.id)
+        setTextEdit({item,create:true})
+      }else if(g.value){
+        props.commit(g.value,true)
+        props.select(g.value.id)
+        if(g.value.kind==='circle'||g.value.kind==='rect'||(isEdge(g.value)&&g.value.end.anchor))props.usePointer()
+      }
+    }else if(g.value){
+      props.commit(g.value)
+      props.select(g.value.id)
+    }
     reset()
   }
   function finishText(){
-    props.endEdit()
-    setEditing(null)
-    if(edited && !edited.text.trim())props.discard(edited.id)
+    const edit=editingRef.current
+    if(!edit)return
+    setTextEdit(null)
+    props.usePointer()
+    if(!edit.item.text.trim()){
+      if(edit.create)props.select(null)
+      else props.discard(edit.item.id)
+    }else if(edit.create||board.items.some(item=>item.id===edit.item.id&&item.kind==='text'&&item.text!==edit.item.text)){
+      props.commit(edit.item,edit.create)
+    }
   }
-  const highlighted=marquee?new Set(inRectangle(marquee)):props.selection
-  return <div ref={host} className={'canvas '+(props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(over?'drag-over':'')}
+  const highlighted=marquee?new Set(inRectangle(marquee)):movement?.ids??props.selection
+  return <div ref={host} tabIndex={-1} className={'canvas '+(gesture.current?.mode==='pan'||props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(over?'drag-over':'')}
     onAuxClick={e=>{if(e.button===1)e.preventDefault()}}
     onPointerDown={down} onPointerMove={track} onPointerUp={up}
     onPointerCancel={reset} onLostPointerCapture={()=>{if(gesture.current)reset()}}
@@ -212,7 +256,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     onDoubleClick={e=>{
       if(props.tool!=='select'||e.target instanceof HTMLTextAreaElement)return
       const {item}=locate(e.nativeEvent)
-      if(item?.kind==='text')setEditing(item.id)
+      if(item?.kind==='text'){props.select(item.id);setTextEdit({item,create:false})}
       else if(item?.kind==='image')props.edit(item.id)
     }}
     onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';setOver(true)}}
@@ -224,7 +268,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
         const pivot=stage.current!.getPointerPosition();if(pivot)zoom(Math.exp(-Math.max(-150,Math.min(150,e.evt.deltaY))*.0025),pivot)}}>
       <Layer>{items.map(item=>{
         const active=highlighted.has(item.id)
-        const color=active?'#ffffff':'#c9c9c9'
+        const color=active?'#8cb5ff':'#c9c9c9'
         if(isEdge(item)){
           const a=resolve(item.start,items),b=resolve(item.end,items)
           const LineShape=item.kind==='arrow'?Arrow:Line
@@ -236,7 +280,7 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
         const box=bounds(item)
         return <Group key={item.id} id={item.id} name="board-item" x={item.x} y={item.y}>
           {item.kind==='image'?<Reference item={item} media={props.media}/>:
-            item.kind==='text'?<><Rect width={item.width} height={box!.height} fill="transparent"/><Text {...textStyle} visible={editing!==item.id} width={item.width} text={item.text} fill="#eee"/></>:
+            item.kind==='text'?<><Rect width={item.width} height={box!.height} fill="transparent"/><Text {...textStyle} visible={edited?.id!==item.id} width={item.width} text={item.text} fill="#eee"/></>:
             item.kind==='ink'?<Line points={item.points} stroke={color} strokeWidth={3} hitStrokeWidth={14/view.scale} lineCap="round" lineJoin="round"/>:
             item.kind==='rect'?<Rect width={item.width} height={item.height} fill="#303030" stroke={color} strokeWidth={2}/>:
             <Circle x={item.width/2} y={item.height/2} radius={item.width/2} fill="#303030" stroke={color} strokeWidth={2}/>}
@@ -252,11 +296,11 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
         return <Circle key={tip} tip={tip} x={p.x} y={p.y} radius={5/view.scale} fill="#222" stroke="#fff" strokeWidth={2/view.scale} hitStrokeWidth={10/view.scale}/>
       })}</Layer>
     </Stage>
-    {edited && <textarea key={edited.id} autoFocus aria-label="Текст на дошці" className="board-text-editor"
+    {editing && edited && <textarea key={edited.id} autoFocus aria-label="Текст на дошці" className="board-text-editor"
       style={{left:view.x+edited.x*view.scale,top:view.y+edited.y*view.scale,width:edited.width*view.scale,
         height:bounds(edited)!.height*view.scale,fontSize:textStyle.fontSize*view.scale,padding:textStyle.padding*view.scale}}
-      value={edited.text} onChange={e=>props.commit({...edited,text:e.target.value},false,edited.id)} onBlur={finishText}
-      onKeyDown={e=>{if(e.key==='Escape'||(e.ctrlKey&&e.key==='Enter')){e.preventDefault();e.currentTarget.blur()}}}/>}
+      value={edited.text} onChange={e=>setTextEdit({item:{...edited,text:e.target.value},create:editing.create})} onBlur={finishText}
+      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&(e.key==='Escape'||(e.ctrlKey&&e.key==='Enter'))){e.preventDefault();e.currentTarget.blur()}}}/>}
     {over&&<span className="drop-label">Відпусти, щоб додати на дошку</span>}
   </div>
 })
