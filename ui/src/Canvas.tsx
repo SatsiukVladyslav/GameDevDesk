@@ -28,7 +28,7 @@ function Reference({ item, media }: { item: Photo; media: string }) {
     <Rect width={item.width} height={item.height} fill="#303030" cornerRadius={3}/>
     {image ? <CanvasImage image={image} width={item.width} height={item.height}/> :
       <Text text={failed ? 'Файл перегляду недоступний' : 'Завантаження…'} width={item.width} padding={8} fill="#ddd"/>}
-    <Text text={item.name} y={item.height+7} width={item.width} wrap="none" ellipsis fontSize={13} fill="#c6c6c6" fontFamily="Segoe UI"/>
+    {item.name && <Text text={item.name} y={item.height+7} width={item.width} wrap="none" ellipsis fontSize={13} fill="#c6c6c6" fontFamily="Segoe UI"/>}
   </>
 }
 

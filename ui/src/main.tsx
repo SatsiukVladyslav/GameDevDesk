@@ -26,18 +26,19 @@ function Brand() { return <span className="brand"><span className="mark"><Layers
 function Tool({title,children,action,active=false}:{title:string;children:ReactNode;action():void;active?:boolean}) {
   return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} onClick={action}>{children}</button>
 }
-type Dialog = { kind:'project'|'level'|'edit'|'document'|'rename'; title:string; initial:string; targetLevelId?:string }
+type Dialog = { kind:'project'|'level'|'edit'|'document'|'rename'; title:string; initial:string; targetLevelId?:string; allowEmpty?:boolean }
 function EntryDialog({dialog,submit,close}:{dialog:Dialog;submit(value:string):void;close():void}) {
   const [value,setValue]=useState(dialog.initial)
   const multiline=dialog.kind==='edit'
-  function send(e:FormEvent){e.preventDefault(); if(value.trim()) submit(value.trim())}
+  const allowEmpty=multiline && dialog.allowEmpty
+  function send(e:FormEvent){e.preventDefault(); if(allowEmpty || value.trim()) submit(value.trim())}
   return <div className="scrim"><form className="dialog" role="dialog" aria-modal="true" aria-label={dialog.title} onSubmit={send}
     onKeyDown={e=>{if(e.key==='Escape') close(); if(multiline && e.ctrlKey && e.key==='Enter') send(e)}}>
     <div className="row between"><h2>{dialog.title}</h2><Tool title="Скасувати" action={close}><X/></Tool></div>
     <label>{multiline?'Текст':'Назва'}{multiline?<textarea autoFocus rows={4} maxLength={4000} value={value} onChange={e=>setValue(e.target.value)}/>:
       <input autoFocus placeholder="Введи назву" maxLength={100} value={value} onChange={e=>setValue(e.target.value)}/>}</label>
     {dialog.kind==='project'&&<p className="muted">Далі вибери, де зберігати папку цієї гри.</p>}
-    <div className="row end"><button type="button" onClick={close}>Скасувати</button><button className="primary" disabled={!value.trim()}>{dialog.kind==='project'?'Вибрати папку…':'Зберегти'}</button></div>
+    <div className="row end"><button type="button" onClick={close}>Скасувати</button><button className="primary" disabled={!allowEmpty && !value.trim()}>{dialog.kind==='project'?'Вибрати папку…':'Зберегти'}</button></div>
   </form></div>
 }
 
@@ -188,7 +189,7 @@ function App(){
   function edit(id:string){
     const i=level?.board.items.find(o=>o.id===id)
     if(!i || (i.kind!=='image' && i.kind!=='text'))return
-    select(id);setDialog({kind:'edit',title:'Редагувати підпис',initial:i.kind==='text'?i.text:i.name})
+    select(id);setDialog({kind:'edit',title:'Редагувати підпис',allowEmpty:i.kind==='image',initial:i.kind==='text'?i.text:i.name})
   }
   function submit(value:string){
     if(!dialog)return
@@ -222,9 +223,9 @@ function App(){
     if(working.current || !canvas.current)return
     const owner=activeId.current
     const point=target??canvas.current.center()
-    function photo(id:string,key:string,name:string,w:number,h:number,index:number):Photo {
+    function photo(id:string,key:string,w:number,h:number,index:number):Photo {
       const ratio=Math.min(1,320/w,260/h), width=w*ratio, height=h*ratio
-      return {id,kind:'image',key,name,width,height,
+      return {id,kind:'image',key,name:'',width,height,
         x:point.x+(index%3)*350-(target?0:width/2),y:point.y+Math.floor(index/3)*310-(target?0:height/2)}
     }
     async function dropFile(file:File,index:number){
@@ -233,7 +234,7 @@ function App(){
       const image=new Image()
       let placed=false
       image.onload=()=>{
-        const item=photo(id,'',file.name,image.naturalWidth,image.naturalHeight,index)
+        const item=photo(id,'',image.naturalWidth,image.naturalHeight,index)
         change(b=>({...b,items:[...b.items,{...item,localImage:image}]}),owner,true)
         placed=true
       }
@@ -242,7 +243,7 @@ function App(){
         const result=await call<ImportResult>('drop',{},[file])
         const entry=result.entries[0]
         if(!entry)throw new Error(result.errors.join('\n') || 'Не вдалося додати '+file.name)
-        const saved=photo(id,entry.key,entry.name,entry.width,entry.height,index)
+        const saved=photo(id,entry.key,entry.width,entry.height,index)
         if(placed){
           const finalized=new WeakMap<Item,Item>()
           function finalize(items:Item[]){
@@ -287,7 +288,7 @@ function App(){
     trackImport((async()=>{
       const result=await call<ImportResult|null>(action)
       if(!result)return
-      const items=result.entries.map((e,i)=>photo(crypto.randomUUID(),e.key,e.name,e.width,e.height,i))
+      const items=result.entries.map((e,i)=>photo(crypto.randomUUID(),e.key,e.width,e.height,i))
       if(items.length)change(b=>({...b,items:[...b.items,...items]}),owner,true)
       if(result.errors.length)setError(result.errors.join('\n'))
     })())
@@ -327,7 +328,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.5.4</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.5.5</span></header>
       <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
         <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
         <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>
@@ -367,7 +368,7 @@ function App(){
           </div>}
         </section>
         {(item?.kind==='image'||item?.kind==='text')&&<aside className="inspector"><div className="aside-title"><span><Settings2 size={14}/>Властивості</span><Tool title="Зняти вибір" action={()=>select(null)}><X/></Tool></div>
-          <div className="inspect-body"><div className="type-icon">{item.kind==='image'?<FileImage/>:<Type/>}</div><small>{item.kind==='image'?'Зображення':'Підпис'}</small><h3>{item.kind==='image'?item.name:item.text}</h3>
+          <div className="inspect-body"><div className="type-icon">{item.kind==='image'?<FileImage/>:<Type/>}</div><small>{item.kind==='image'?'Зображення':'Підпис'}</small>{(item.kind==='image'?item.name:item.text)&&<h3>{item.kind==='image'?item.name:item.text}</h3>}
           <button onClick={()=>edit(item.id)}><Pencil/>Редагувати підпис</button><label className="width">Ширина <span>{Math.round(item.width)} px</span></label>
           <input aria-label="Ширина об’єкта" type="range" min="16" max={Math.max(1200,item.width)} value={item.width} onPointerUp={()=>{editGroup.current=null}} onPointerCancel={()=>{editGroup.current=null}} onKeyUp={()=>{editGroup.current=null}} onBlur={()=>{editGroup.current=null}} onChange={e=>{const width=Number(e.target.value);updateItem(item.id,i=>i.kind==='image'?{...i,width,height:i.height*width/i.width}:{...i,width},item.id)}}/>
           <button className="delete" onClick={remove}><Trash2/>Прибрати з дошки</button></div></aside>}

@@ -6,7 +6,7 @@ LevelDesk is a local Windows workspace for game and level designers. Keep visual
 
 ## What you can do
 
-- **Reference boards.** Import images by drag and drop, clipboard, or file picker. Sketch with a pen, add shapes and text, and attach arrows to objects. Drag a selection box with the pointer tool and press Delete to remove the selected objects in one step. Hold the middle mouse button to pan. Undo board edits with Ctrl+Z.
+- **Reference boards.** Import images by drag and drop, clipboard, or file picker. Add an optional caption to any image. Sketch with a pen, add shapes and text, and attach arrows to objects. Drag a selection box with the pointer tool and press Delete to remove the selected objects in one step. Hold the middle mouse button to pan. Undo board edits with Ctrl+Z.
 - **Documents and tables.** Edit design notes and arrange gameplay or level data in simple grids. Drag rows and columns to reorder them.
 - **Task boards.** Organize tasks in custom columns. Each card has an editable title, deadline, and note.
 - **Timelines.** See deadlines from task boards on a calendar, move them by dragging, and group tasks into collapsible phases.
