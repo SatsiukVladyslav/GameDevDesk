@@ -1,8 +1,11 @@
-export type TextBlock = { id: string; kind: 'paragraph' | 'heading' | 'list'; text: string }
-export type PhotoBlock = { id: string; kind: 'image'; key: string; caption: string }
-export type LinkBlock = { id: string; kind: 'link'; tableId: string; rowId: string }
-export type Block = TextBlock | PhotoBlock | LinkBlock
-export type DocumentContent = { kind: 'document'; blocks: Block[] }
+export type PageNode = {
+  type: string
+  attrs?: Record<string, unknown>
+  content?: PageNode[]
+  marks?: {type: string; attrs?: Record<string, unknown>}[]
+  text?: string
+}
+export type DocumentContent = { kind: 'document'; page: PageNode }
 
 export type GridRow = { id: string; cells: string[] }
 export type TableContent = { kind: 'table'; columnCount: number; rows: GridRow[] }
@@ -19,16 +22,16 @@ export type TimelineContent = { kind: 'timeline'; phases: Phase[]; labels?:Recor
 export type Content = DocumentContent | TableContent | TasksContent | TimelineContent
 export const materialNames = { document: 'Документ', table: 'Таблиця', tasks: 'Таски', timeline: 'Таймлайн' }
 
-export type Material = { id: string; levelId: string; name: string; content: Content }
+export type Material = { id: string; levelId: string; name: string; content: Content; position: number }
 export type TableMaterial = Material & { content: TableContent }
 
 export function newMaterial(levelId: string, name: string, kind: Content['kind']): Material {
   const content: Content = kind === 'document'
-    ? { kind, blocks: [{ id: crypto.randomUUID(), kind: 'paragraph', text: '' }] }
+    ? { kind, page: { type:'doc', content:[{type:'paragraph'}] } }
     : kind === 'tasks' ? { kind, categories: ['To Do','Done'].map(name => ({ id:crypto.randomUUID(), name, cards:[] })) }
     : kind === 'timeline' ? { kind, phases: [] }
     : { kind, columnCount: 2, rows: [emptyRow(2), emptyRow(2)] }
-  return { id: crypto.randomUUID(), levelId, name, content }
+  return { id: crypto.randomUUID(), levelId, name, content, position:0 }
 }
 
 export function rowLabel(row: GridRow, index: number) {

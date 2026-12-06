@@ -3,6 +3,7 @@ import { GripHorizontal, GripVertical, Minus, Plus } from 'lucide-react'
 import { emptyRow, type TableContent } from './material'
 
 import { moved, useBandDrag, type Band } from './useBandDrag'
+import { animateSort } from './useSortable'
 
 type Props = { content: TableContent; change(next: TableContent): void; linkedRowId: string | null }
 type Axis = Band['axis']
@@ -10,11 +11,17 @@ type Axis = Band['axis']
 export function TableEditor({ content, change, linkedRowId }: Props) {
   const grid = useRef<HTMLTableElement>(null)
   const pendingFocus = useRef<{ row: number; column: number } | null>(null)
+  const settling = useRef<DOMRect[][] | null>(null)
   const [selection, select] = useState<Band | null>(null)
   const [preview, hover] = useState<Band | null>(null)
   const { rows, columnCount } = content
 
   const { drag, begin } = useBandDrag(grid, (band, target) => {
+    if (grid.current?.querySelector('.band-lifted') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const before = Array.from(grid.current.rows, row => Array.from(row.cells, cell => cell.getBoundingClientRect()))
+      settling.current = band.axis === 'row' ? moved(before,band.index,target)
+        : before.map(row => moved(row,band.index,target))
+    }
     if (target !== band.index) {
       const nextRows = band.axis === 'row' ? moved(rows,band.index,target) :
         rows.map(row => ({ ...row, cells:moved(row.cells,band.index,target) }))
@@ -22,6 +29,18 @@ export function TableEditor({ content, change, linkedRowId }: Props) {
     }
     select({ axis:band.axis, index:target })
     hover(null)
+  })
+
+  useLayoutEffect(() => {
+    const before = settling.current
+    if (!before || !grid.current) return
+    settling.current = null
+    Array.from(grid.current.rows).forEach((row, i) => Array.from(row.cells).forEach((cell, j) => {
+      const from = before[i][j]
+      const to = cell.getBoundingClientRect()
+      const x = from.left - to.left, y = from.top - to.top
+      if (Math.abs(x) >= 1 || Math.abs(y) >= 1) animateSort(cell,x,y)
+    }))
   })
 
   function cellMotion(row: number, column: number) {

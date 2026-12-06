@@ -7,8 +7,7 @@
 .task-card { display:flex; flex-direction:column; gap:8px; align-items:flex-start; width:100%; padding:12px; margin-bottom:7px; text-align:left; background:#2c2c2c; cursor:grab; }
 .task-card strong,.time-name strong { overflow-wrap:anywhere; }
 .task-card small { display:flex; align-items:center; gap:6px; font-weight:400; color:#bbb; }
-.task-card.moving { opacity:.4; }
-.kanban-slot { height:40px; margin-bottom:7px; border-radius:5px; border:1px dashed #909090; background:#333; }
+.task-list { display:flex; flex-direction:column; }
 .card-form,.time-form label { display:flex; flex-direction:column; gap:6px; }
 .card-form { margin:6px 0; padding:8px; background:#272727; border-radius:6px; }
 .card-form label { display:grid; gap:4px; color:#ccc; }
@@ -48,8 +47,6 @@
 .category-menu input {width:110px}
 .task-menu {position:fixed}
 .kanban-column {border-top-width:3px}
-.kanban-column.drop-before {box-shadow:-6px 0 #aaa}
-.kanban-column.drop-after {box-shadow:6px 0 #aaa}
 .task-card.selected {outline:1px solid #ddd}
 .task-card {border-left-width:3px}
 .time-name {padding:5px 8px}
@@ -58,20 +55,19 @@
 .time-name button {border:0;background:transparent;color:#aaa;font-size:11px;padding:1px 8px}
 
 
-.task-window {width:min(580px,94vw);padding:0;border:1px solid #484848;border-radius:10px;background:#252525;color:#eee;box-shadow:0 12px 45px #0008}
+.task-window {width:min(690px,94vw);padding:0;border:1px solid #484848;border-radius:10px;background:#252525;color:#eee;box-shadow:0 12px 45px #0008}
 .task-window::backdrop {background:#0005}
-.task-window > div {padding:18px}
-.task-window header {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:10px;margin-bottom:14px}
-.task-window header label {margin:0}
-.task-window header input {width:100%;box-sizing:border-box}
-.task-window header button {align-self:start}
-@media(max-width:540px){
-  .task-window header {grid-template-columns:minmax(0,1fr) auto}
-  .task-window header label:nth-child(2) {grid-row:2}
-  .task-window header button {grid-column:2;grid-row:1}
-}
+.task-window-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,28%)}
+.task-edit-body,.task-properties {padding:18px}
+.task-properties {display:flex;flex-direction:column;gap:12px;background:#202020;border-left:1px solid #404040}
+.task-close {align-self:flex-end;padding:5px 10px}
 .task-window label {display:grid;gap:5px;margin-bottom:10px}
+.task-window input {width:100%;min-width:0;color-scheme:dark}
 .task-window textarea {width:100%;min-height:140px;resize:vertical;background:#191919;color:#eee;border:1px solid #444;padding:8px;font:inherit}
+@media(max-width:480px) {
+  .task-edit-body,.task-properties {padding:10px}
+  .task-properties input {padding-inline:4px}
+}
 .time-grid {min-height:100%;display:flex;flex-direction:column}
 .time-floor {flex:1;min-height:55px}
 .time-ruler,.time-track {cursor:grab;position:relative;overflow:hidden;touch-action:none;user-select:none}
@@ -86,6 +82,10 @@
 .now-line {top:0;bottom:0;width:1px}
 .due-path {height:1px;top:50%}
 .time-bar.due {border-left:4px solid #888;background:#2c2c2c;color:#eee}
+.time-bar.lifted {z-index:1;box-shadow:0 4px 12px #000a,inset 0 0 0 1px #8a8a8a;cursor:grabbing}
+@media (prefers-reduced-motion: no-preference) {
+  .time-bar.settling {transition:left .16s ease-out,width .16s ease-out}
+}
 .time-form {max-height:50%;overflow:auto}
 .time-form details div {max-height:160px;overflow:auto}
 .time-form details label {display:flex;flex-direction:row;align-items:center;padding:4px}

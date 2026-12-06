@@ -16,7 +16,7 @@ internal sealed class ProjectStore : IDisposable
     public string Title { get; private set; } = "";
     public string MediaSession { get; } = Guid.NewGuid().ToString("N");
 
-    private ProjectStore(string file, bool create, string? title = null)
+    private ProjectStore(string file, bool create, string? title = null, bool metadataOnly = false)
     {
         FileName = Path.GetFullPath(file);
         db = new SqliteConnection(new SqliteConnectionStringBuilder {
@@ -30,29 +30,9 @@ internal sealed class ProjectStore : IDisposable
             Execute("PRAGMA locking_mode=EXCLUSIVE");
             Execute("BEGIN EXCLUSIVE");
             int version = Convert.ToInt32(Scalar("PRAGMA user_version"));
-            if (!create && (Convert.ToInt32(Scalar("PRAGMA application_id")) != FormatId || version is < 1 or > 6))
+            if (!create && (Convert.ToInt32(Scalar("PRAGMA application_id")) != FormatId || version is < 1 or > 7))
                 throw new InvalidDataException("Формат або версія проєкту не підтримується.");
-            if (create)
-            {
-                Execute($"PRAGMA application_id={FormatId}");
-                Execute("CREATE TABLE project (title TEXT NOT NULL); CREATE TABLE levels (id TEXT PRIMARY KEY, name TEXT NOT NULL, board TEXT NOT NULL)");
-                Execute("INSERT INTO project VALUES ($value)", ("$value", title!));
-                AddLevel("Перший рівень");
-            }
-            if (create || version == 1)
-            {
-                Execute("""
-                    CREATE TABLE materials (
-                        id TEXT PRIMARY KEY NOT NULL,
-                        level_id TEXT NOT NULL REFERENCES levels(id),
-                        name TEXT NOT NULL,
-                        content TEXT NOT NULL
-                    );
-                    """);
-            }
-            if (version == 2) ConvertTablesToGrids();
-            if (version == 5) ConvertTaskDeadlinesToDates();
-            if (version < 6) Execute("PRAGMA user_version=6");
+            if (!metadataOnly) Initialize(create, title, version);
             Title = (string)Scalar("SELECT title FROM project");
             Execute("COMMIT");
         }
@@ -60,6 +40,55 @@ internal sealed class ProjectStore : IDisposable
     }
 
     public static ProjectStore Open(string file) => new(file, false);
+
+    public static void RenameFile(string file, string title, Action saveRecent)
+    {
+        using var store = new ProjectStore(file, false, metadataOnly: true);
+        store.Execute("BEGIN IMMEDIATE");
+        try
+        {
+            store.Execute("UPDATE project SET title=$title", ("$title", CleanTitle(title)));
+            saveRecent();
+            store.Execute("COMMIT");
+        }
+        catch { store.Execute("ROLLBACK"); throw; }
+    }
+
+    private void Initialize(bool create, string? title, int version)
+    {
+        if (create)
+        {
+            Execute($"PRAGMA application_id={FormatId}");
+            Execute("CREATE TABLE project (title TEXT NOT NULL); CREATE TABLE levels (id TEXT PRIMARY KEY, name TEXT NOT NULL, board TEXT NOT NULL)");
+            Execute("INSERT INTO project VALUES ($value)", ("$value", title!));
+        }
+        if (create || version == 1)
+        {
+            Execute("""
+                CREATE TABLE materials (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    level_id TEXT NOT NULL REFERENCES levels(id),
+                    name TEXT NOT NULL,
+                    content TEXT NOT NULL
+                );
+                """);
+        }
+        if (version == 2) ConvertTablesToGrids();
+        if (version == 5) ConvertTaskDeadlinesToDates();
+        if (version < 7)
+        {
+            Execute("""
+                ALTER TABLE levels ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE levels ADD COLUMN board_position INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE materials ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+                UPDATE levels SET position=rowid;
+                UPDATE materials SET position=rowid;
+                """);
+            ConvertDocumentsToPages();
+            Execute("PRAGMA user_version=7");
+        }
+        if (create) AddLevel("Перший рівень");
+    }
 
     public static ProjectStore Create(string parent, string name)
     {
@@ -116,9 +145,63 @@ internal sealed class ProjectStore : IDisposable
     public string AddLevel(string name)
     {
         string id = Guid.NewGuid().ToString("N");
-        Execute("INSERT INTO levels (id,name,board) VALUES ($id,$name,$board)",
+        Execute("INSERT INTO levels (id,name,board,position) VALUES ($id,$name,$board,(SELECT COALESCE(MAX(position),0)+1 FROM levels))",
             ("$id", id), ("$name", CleanTitle(name)), ("$board", EmptyBoard));
         return id;
+    }
+
+    public void RenameLevel(string id, string name)
+    {
+        using var command = Command("UPDATE levels SET name=$name WHERE id=$id", ("$id", id), ("$name", CleanTitle(name)));
+        if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("Рівень не знайдено.");
+    }
+
+    public void RemoveLevel(string id)
+    {
+        Execute("BEGIN IMMEDIATE");
+        try
+        {
+            if (Convert.ToInt64(Scalar("SELECT COUNT(*) FROM levels")) <= 1)
+                throw new InvalidOperationException("У проєкті має залишатися хоча б один рівень.");
+            Execute("DELETE FROM materials WHERE level_id=$id", ("$id", id));
+            using var command = Command("DELETE FROM levels WHERE id=$id", ("$id", id));
+            if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("Рівень не знайдено.");
+            Execute("COMMIT");
+        }
+        catch { Execute("ROLLBACK"); throw; }
+    }
+
+    public void OrderLevels(JsonElement order) => SaveOrder(
+        "SELECT id FROM levels", "UPDATE levels SET position=$position WHERE id=$id", order);
+
+    public void OrderPages(string level, JsonElement order) => SaveOrder(
+        "SELECT id FROM materials WHERE level_id=$level UNION ALL SELECT 'board' FROM levels WHERE id=$level",
+        "UPDATE materials SET position=$position WHERE id=$id AND level_id=$level", order, level);
+
+    private void SaveOrder(string select, string update, JsonElement order, string? level = null)
+    {
+        var requested = order.EnumerateArray().Select(value => value.GetString()!).ToArray();
+        var scope = level is null ? Array.Empty<(string, string)>() : new[] { ("$level", level) };
+        Execute("BEGIN IMMEDIATE");
+        try
+        {
+            var existing = new HashSet<string>();
+            using (var query = Command(select, scope))
+            using (var reader = query.ExecuteReader())
+                while (reader.Read()) existing.Add(reader.GetString(0));
+            if (requested.Length != existing.Count || !requested.All(existing.Remove))
+                throw new InvalidDataException("Список для впорядкування змінився.");
+            for (int index = 0; index < requested.Length; index++)
+            {
+                string position = index.ToString(CultureInfo.InvariantCulture);
+                if (level is not null && requested[index] == "board")
+                    Execute("UPDATE levels SET board_position=$position WHERE id=$id", ("$position", position), ("$id", level));
+                else
+                    Execute(update, [..scope, ("$position", position), ("$id", requested[index])]);
+            }
+            Execute("COMMIT");
+        }
+        catch { Execute("ROLLBACK"); throw; }
     }
     public void Save(string id, JsonElement board)
     {
@@ -212,6 +295,55 @@ internal sealed class ProjectStore : IDisposable
     private static bool IsDate(string? date) =>
         DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
+    private void ConvertDocumentsToPages()
+    {
+        var documents = new List<(string Id, string Content)>();
+        using (var query = Command("SELECT id,content FROM materials WHERE json_extract(content,'$.kind')='document'"))
+        using (var reader = query.ExecuteReader())
+            while (reader.Read()) documents.Add((reader.GetString(0), reader.GetString(1)));
+
+        static object TextNode(string type, string text, object? attrs = null)
+        {
+            var inline = new List<object>();
+            foreach (var (line, index) in text.Split('\n').Select((line, index) => (line, index)))
+            {
+                if (index > 0) inline.Add(new { type = "hard_break" });
+                if (line.Length > 0) inline.Add(new { type = "text", text = line });
+            }
+            return new { type, attrs, content = inline };
+        }
+
+        foreach (var (id, json) in documents)
+        {
+            using var document = JsonDocument.Parse(json);
+            var nodes = new List<object>();
+            foreach (var block in document.RootElement.GetProperty("blocks").EnumerateArray())
+            {
+                string kind = block.GetProperty("kind").GetString()!;
+                string? blockId = block.GetProperty("id").GetString();
+                switch (kind)
+                {
+                    case "image":
+                    case "link":
+                        nodes.Add(new { type = kind, attrs = block });
+                        break;
+                    case "list":
+                        var items = block.GetProperty("text").GetString()!.Split('\n')
+                            .Select(line => new { type = "list_item", content = new[] { TextNode("paragraph", line) } });
+                        nodes.Add(new { type = kind, attrs = new { id = blockId }, content = items });
+                        break;
+                    case "heading":
+                    case "paragraph":
+                        nodes.Add(TextNode(kind, block.GetProperty("text").GetString()!, new { id = blockId }));
+                        break;
+                }
+            }
+            if (nodes.Count == 0) nodes.Add(new { type = "paragraph" });
+            var content = JsonSerializer.Serialize(new { kind = "document", page = new { type = "doc", content = nodes } });
+            Execute("UPDATE materials SET content=$content WHERE id=$id", ("$content", content), ("$id", id));
+        }
+    }
+
     private static bool HasDateDeadlines(JsonElement content) =>
         content.GetProperty("categories").EnumerateArray().All(category =>
             category.GetProperty("cards").EnumerateArray().All(card => IsDate(card.GetProperty("due").GetString())));
@@ -221,7 +353,8 @@ internal sealed class ProjectStore : IDisposable
         var content = material.GetProperty("content");
         switch (content.GetProperty("kind").GetString())
         {
-            case "document" when content.GetProperty("blocks").ValueKind == JsonValueKind.Array:
+            case "document" when content.GetProperty("page").GetProperty("type").GetString() == "doc" &&
+                                 content.GetProperty("page").GetProperty("content").ValueKind == JsonValueKind.Array:
             case "tasks" when HasDateDeadlines(content):
             case "timeline" when content.GetProperty("phases").ValueKind == JsonValueKind.Array:
             case "table" when IsGrid(content):
@@ -229,7 +362,10 @@ internal sealed class ProjectStore : IDisposable
             default: throw new InvalidDataException("Непідтримуваний вміст матеріалу.");
         }
         using var command = Command("""
-            INSERT INTO materials (id,level_id,name,content) VALUES ($id,$level,$name,$content)
+            INSERT INTO materials (id,level_id,name,content,position)
+            SELECT $id,$level,$name,$content,
+                MAX(board_position,COALESCE((SELECT MAX(position) FROM materials WHERE level_id=$level),0))+1
+            FROM levels WHERE id=$level
             ON CONFLICT(id) DO UPDATE SET name=excluded.name, content=excluded.content
             WHERE materials.level_id = excluded.level_id
             """, ("$id", material.GetProperty("id").GetString()!),
@@ -242,22 +378,22 @@ internal sealed class ProjectStore : IDisposable
 
     private List<object> ReadMaterials()
     {
-        using var command = Command("SELECT id,level_id,name,content FROM materials ORDER BY rowid");
+        using var command = Command("SELECT id,level_id,name,content,position FROM materials ORDER BY position,rowid");
         using var reader = command.ExecuteReader();
         var materials = new List<object>();
         while (reader.Read())
             materials.Add(new { id = reader.GetString(0), levelId = reader.GetString(1), name = reader.GetString(2),
-                content = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3)) });
+                content = JsonSerializer.Deserialize<JsonElement>(reader.GetString(3)), position = reader.GetInt64(4) });
         return materials;
     }
 
     public object Snapshot()
     {
-        using var command = Command("SELECT id,name,board FROM levels ORDER BY rowid");
+        using var command = Command("SELECT id,name,board,board_position FROM levels ORDER BY position,rowid");
         using var rows = command.ExecuteReader();
         var levels = new List<object>();
         while (rows.Read()) levels.Add(new { id = rows.GetString(0), name = rows.GetString(1),
-            board = JsonSerializer.Deserialize<JsonElement>(rows.GetString(2)) });
+            board = JsonSerializer.Deserialize<JsonElement>(rows.GetString(2)), boardPosition = rows.GetInt64(3) });
         return new { title = Title, file = FileName, media = $"https://media.leveldesk.example/{MediaSession}/", levels, materials = ReadMaterials() };
     }
     public void Dispose() => db.Dispose();

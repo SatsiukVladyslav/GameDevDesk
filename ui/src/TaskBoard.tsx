@@ -1,31 +1,47 @@
-import { useEffect, useState, type DragEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, CalendarDays, Trash2, Ellipsis } from 'lucide-react'
 import { TaskWindow } from './TaskWindow'
 import type { Category, Task, TasksContent } from './material'
+import { insertBefore, useSortable, type SortSlot } from './useSortable'
 
 export function localDay(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
 }
 const formatDue = new Intl.DateTimeFormat('uk-UA', {day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
 
-type Slot = { column:string; before:string|null }
 type CardDraft = { column:string; card:Task }
+const idOf = (item: {id: string}) => item.id
+
+function reorder(columns:Category[], id:string, kind:string, target:SortSlot) {
+  if (kind === 'category') {
+    const column = columns.find(c => c.id === id)
+    return column ? insertBefore(columns,target.before,column,idOf) : columns
+  }
+  const card = columns.flatMap(column => column.cards).find(card => card.id === id)
+  if (!card) return columns
+  return columns.map(column => {
+    const cards = column.id === target.group
+      ? insertBefore(column.cards,target.before,card,idOf) : column.cards.filter(card => card.id !== id)
+    return {...column,cards}
+  })
+}
 
 export function TaskBoard({content, change}:{content:TasksContent; change(value:TasksContent):void}) {
   const [draft,setDraft] = useState<CardDraft|null>(null)
   const [category,setCategory] = useState<string|null>(null)
-  const [drag,setDrag] = useState<string|null>(null)
-  const [slot,setSlot] = useState<Slot|null>(null)
   const columns = content.categories
   const save = (categories:Category[]) => change({kind:'tasks',categories})
 
-  const [columnDrag,setColumnDrag]=useState<string|null>(null)
-  const [edge,setEdge]=useState<{id:string;after:boolean}|null>(null)
   const [selected,select]=useState<string|null>(null)
   const [options,setOptions]=useState<string|null>(null)
   const [opened,setOpened]=useState<string|null>(null)
   const openedTask=columns.flatMap(c=>c.cards).find(t=>t.id===opened)
   const [menu,setMenu]=useState<{id:string;x:number;y:number}|null>(null)
+  const {root, drag, begin, resetClick, suppressClick} = useSortable<HTMLDivElement>((id,kind,target) => {
+    setOptions(null);setDraft(null);setMenu(null)
+    save(reorder(columns,id,kind,target))
+  })
+  const preview = drag ? reorder(columns,drag.id,drag.kind,drag.target) : columns
   useEffect(()=>{
     function outside(e:MouseEvent){
       if(!(e.target instanceof Element))return
@@ -46,37 +62,6 @@ export function TaskBoard({content, change}:{content:TasksContent; change(value:
   function patchColumn(id:string,fields:Partial<Pick<Category,'color'|'name'>>){
     save(columns.map(c=>c.id===id?{...c,...fields}:c))
   }
-  function moveColumn(id:string,after:boolean){
-    const source=columns.find(c=>c.id===columnDrag)
-    if(source&&source.id!==id){
-      const next=columns.filter(c=>c.id!==source.id)
-      next.splice(next.findIndex(c=>c.id===id)+Number(after),0,source)
-      save(next)
-    }
-    setColumnDrag(null);setEdge(null)
-  }
-
-  function place(event:DragEvent<HTMLElement>, column:string):Slot {
-    const nodes=event.currentTarget.querySelectorAll<HTMLElement>('[data-card]')
-    for(const node of nodes) {
-      if(node.dataset.card===drag) continue
-      const rect=node.getBoundingClientRect()
-      if(event.clientY < rect.top + rect.height/2) return {column,before:node.dataset.card!}
-    }
-    return {column,before:null}
-  }
-  function drop(target:Slot) {
-    const card=columns.flatMap(c=>c.cards).find(t=>t.id===drag)
-    if(card)save(columns.map(c=>{
-      const cards=c.cards.filter(t=>t.id!==drag)
-      if(c.id===target.column) {
-        const index=cards.findIndex(t=>t.id===target.before)
-        cards.splice(index<0 ? cards.length : index,0,card)
-      }
-      return {...c,cards}
-    }))
-    setDrag(null);setSlot(null)
-  }
   function editor() {
     if(!draft)return null
     const {card,column}=draft
@@ -93,21 +78,13 @@ export function TaskBoard({content, change}:{content:TasksContent; change(value:
       <div><button type="submit">Зберегти</button><button type="button" onClick={()=>setDraft(null)}>Скасувати</button></div>
     </form>
   }
-  return <div className="kanban">{columns.map(c=><section key={c.id} className={'kanban-column'+(edge?.id===c.id?(edge.after?' drop-after':' drop-before'):'')}
-    style={{borderTopColor:c.color}}
-    onDragOver={e=>{
-      if(columnDrag){e.preventDefault();const box=e.currentTarget.getBoundingClientRect();setEdge({id:c.id,after:e.clientX>box.left+box.width/2});return}
-      if(drag){e.preventDefault();e.dataTransfer.dropEffect='move';setSlot(place(e,c.id))}}}
-    onDrop={e=>{
-      if(columnDrag){e.preventDefault();const box=e.currentTarget.getBoundingClientRect();moveColumn(c.id,e.clientX>box.left+box.width/2);return}
-      if(drag){e.preventDefault();drop(place(e,c.id))}}}>
-    <div className="category-head"><h3 draggable title="Перетягнути категорію" onDragStart={e=>{
-      e.dataTransfer.setData('text/plain',c.id);e.dataTransfer.effectAllowed='move'
-      e.dataTransfer.setDragImage(e.currentTarget.closest('section')!,16,16)
-      setColumnDrag(c.id);setOptions(null)
-    }} onDragEnd={()=>{setColumnDrag(null);setEdge(null)}}>{c.name}</h3>
+  return <div ref={root} className="kanban" data-sort-group="categories" data-sort-kind="category" data-sort-axis="x"
+    onPointerDownCapture={resetClick} onClickCapture={suppressClick}>
+    {preview.map(c=><section key={c.id} className="kanban-column" data-sort-item={c.id}
+      data-sort-placeholder={drag?.id===c.id ? '' : undefined} style={{borderTopColor:c.color}}>
+    <div className="category-head"><h3 className="sort-handle" title="Перетягнути категорію" onPointerDown={begin}>{c.name}</h3>
     <div className="category-tools"><button title="Налаштування категорії" aria-expanded={options===c.id} onClick={()=>setOptions(options===c.id?null:c.id)}><Ellipsis size={16}/></button>
-    {options===c.id&&<div className="category-menu">
+    {options===c.id&&!drag&&<div className="category-menu">
       <label>Назва<input defaultValue={c.name} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}
         onBlur={e=>{const name=e.target.value.trim();if(name&&name!==c.name)patchColumn(c.id,{name});else e.target.value=c.name}}/></label>
       <label>Колір<input type="color" value={c.color??'#535353'} onChange={e=>patchColumn(c.id,{color:e.target.value})}/></label>
@@ -116,22 +93,21 @@ export function TaskBoard({content, change}:{content:TasksContent; change(value:
         save(columns.filter(col=>col.id!==c.id));setOptions(null)
       }}><Trash2 size={14}/>Видалити категорію</button>
     </div>}</div></div>
-    {c.cards.map(card=><div key={card.id}>
-      {drag&&slot?.column===c.id&&slot.before===card.id&&<div className="kanban-slot"/>}
-      <button type="button" className={'task-card'+(drag===card.id?' moving':'')+(selected===card.id?' selected':'')} data-card={card.id} draggable style={{borderLeftColor:c.color}}
-        onDragStart={e=>{setDraft(null);e.dataTransfer.setData('text/plain',card.id);e.dataTransfer.effectAllowed='move';setDrag(card.id)}}
-        onDragEnd={()=>{setDrag(null);setSlot(null)}} onClick={()=>{select(card.id);setOpened(card.id)}}
+    <div className="task-list" data-sort-group={c.id} data-sort-kind="card">
+    {c.cards.map(card=><button key={card.id} type="button" className={'task-card sort-handle'+(selected===card.id?' selected':'')}
+        data-card={card.id} data-sort-item={card.id} data-sort-placeholder={drag?.id===card.id ? '' : undefined}
+        style={{borderLeftColor:c.color}} onPointerDown={begin} onClick={()=>{select(card.id);setOpened(card.id)}}
         onKeyDown={e=>{
           if(e.key==='Delete'&&selected===card.id){e.preventDefault();removeCard(card.id)}
           
         }}
         onContextMenu={e=>{e.preventDefault();setOptions(null);setDraft(null);e.currentTarget.focus();select(card.id);setMenu({id:card.id,x:Math.min(e.clientX,window.innerWidth-180),y:Math.min(e.clientY,window.innerHeight-100)})}}>
         <strong>{card.title}</strong><small><CalendarDays size={13}/>{formatDue.format(new Date(card.due))}</small>
-      </button></div>)}
-    {drag&&slot?.column===c.id&&!slot.before&&<div className="kanban-slot"/>}
+      </button>)}
     {draft?.column===c.id ? editor():<button className="add-task" aria-label={'Додати таску в '+c.name} onClick={()=>{
       setDraft({column:c.id,card:{id:crypto.randomUUID(),title:'',due:localDay()}})
     }}><Plus size={16}/>Таска</button>}
+    </div>
   </section>)}
   {category===null?<button onClick={()=>setCategory('')}><Plus size={16}/>Категорія</button>:
     <form onSubmit={e=>{e.preventDefault();if(category.trim()){save([...columns,{id:crypto.randomUUID(),name:category.trim(),cards:[]}]);setCategory(null)}}}>

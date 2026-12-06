@@ -17,15 +17,19 @@ Keep visual references, game design documents, diagrams, tasks, and timelines to
 - **Task boards.** Organize tasks in custom columns. Each card has an editable title, a date-only deadline, and a note.
 - **Timelines.** See deadlines from task boards on a calendar, move them by dragging, and group tasks into collapsible phases.
 
+The local source checkout is in D:\Projects\application\GameDevDesk.
+
 ## Getting started
 
 1. Download and extract the Windows x64 ZIP into a folder.
 2. Launch GameDevDesk.exe from that folder. GameDevDesk requires the .NET 10 Desktop Runtime and WebView2 Runtime.
-3. Create a project and select where to store it. Choose a level in the sidebar to open its board or add a document, table, task board, or timeline.
+3. Select **Create project** at the top of the project list and choose where to store it. Use the ellipsis beside an existing project to edit its display name. Choose a level in the sidebar to open its board or add a document, table, task board, or timeline.
 
-Use the menu beside a sidebar tab to delete it. A deleted board can be replaced with a new empty board through the level’s Add menu.
+Use the ellipsis beside a level or material to rename or delete it. Deleting a level also removes its materials. Each project keeps at least one level. Drag levels or their tabs in the sidebar to change their saved order. A deleted board can be replaced with a new empty board through the level’s Add menu.
 
-GameDevDesk opens existing .leveldesk projects and retains your recent projects and window settings. Project format 6 uses date-only task deadlines.
+Use the floating toolbar at the bottom of a document to change font size, bold, italic, underline, text color and highlighting. On the board, the separate grid button to the right of the drawing tools toggles the background grid for that board. Scroll the timeline with the wheel over its date grid or drag it with the right mouse button. The task editor keeps the deadline in the right panel.
+
+GameDevDesk opens existing .leveldesk projects and retains your recent projects and window settings. Version 0.7.0 upgrades projects to format 7, which stores sidebar order and formatted documents. Older versions require a project copy made before the upgrade.
 
 Projects are stored locally. To move or back up a project, close it and copy the entire project folder, including the assets directory. On a normal exit, GameDevDesk remembers your last project and page, as well as the window position and size.
 

@@ -7,11 +7,12 @@ nav .level-open {
   padding-left: 6px;
   border-left: 1px solid var(--line);
 }
-.material-tree button { font-size: 13px; padding: 7px 8px; color: #bdbdbd; }
+.material-tree button,.sort-overlay.page-entry button { font-size: 13px; padding: 7px 8px; color: #bdbdbd; }
 .material-tree .current { color: #f3f3f3; }
 .material-tree button span { min-width: 0; overflow-wrap: anywhere; }
 .create-material { padding: 3px; background: #282828; border: 1px solid var(--line); border-radius: 6px; }
 .material-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #151515; }
+.document-view { position:relative; }
 .document-surface {
   flex: 1;
   min-width: 0;
@@ -21,7 +22,7 @@ nav .level-open {
 }
 .document-surface .ProseMirror {
   min-height: 100%;
-  padding: 18px 24px;
+  padding: 18px 24px 78px;
   color: #eee;
   font: 16px/1.55 'Segoe UI', sans-serif;
   outline: none;
@@ -36,6 +37,32 @@ nav .level-open {
 .document-surface figcaption, .missing-link { color: var(--muted); }
 .document-surface .page-link { display: block; margin: .4em 0; }
 .document-surface .ProseMirror-selectednode { outline: 1px solid #aaa; }
+.document-toolbar {
+  flex-wrap:wrap; justify-content:center; min-width:0;
+}
+.document-toolbar input[type=number] {
+  width:52px; min-height:30px; padding:3px 5px; text-align:center; appearance:textfield;
+  border:1px solid #555; border-radius:5px; background:#181818; color:inherit;
+}
+.document-toolbar input[type=number]::-webkit-inner-spin-button { appearance:none; }
+.document-toolbar label { margin:0; }
+.document-color {
+  display:inline-flex; align-items:center; gap:3px; padding:3px; border-radius:5px; cursor:pointer;
+}
+.document-color:hover { background:#323232; }
+.document-color input { width:23px; height:25px; padding:1px; border:0; background:none; cursor:pointer; }
+.document-surface mark { color:#1c1607; }
+
+.sort-handle { cursor:grab; touch-action:none; user-select:none; }
+nav[data-sort-kind] { flex:1; min-height:0; }
+.sorting, .sorting *, .canvas.moving { cursor:grabbing !important; user-select:none; }
+[data-sort-placeholder] { visibility:hidden; }
+.sort-overlay {
+  position:fixed; left:0; top:0; margin:0; z-index:8; pointer-events:none; overflow:hidden;
+  background:#252525; border-radius:7px; box-shadow:0 6px 20px #000b; box-sizing:border-box;
+}
+.sort-overlay .page-menu,.sort-overlay .category-menu { display:none; }
+.page-entry > button span { min-width:0; overflow-wrap:anywhere; }
 
 .grid-scroll {
   flex: 1;

@@ -26,7 +26,9 @@ export function Timeline({content,change,boards,save}:Props){
   const [phase,setPhase]=useState<Phase|null>(null)
   const [fold,setFold]=useState<Set<string>>(()=>new Set())
   const [preview,setPreview]=useState<Drag|null>(null)
+  const [settling,setSettling]=useState<string|null>(null)
   const gesture=useRef<Drag|null>(null)
+  const rightPress=useRef<{taskId?:string; moved:boolean}|null>(null)
   const grid=useRef<HTMLDivElement>(null)
   const tasks:Row[]=boards.flatMap(board=>board.content.kind==='tasks'?board.content.categories.flatMap(c=>c.cards.map(task=>{
     const day=dayNumber(task.due)
@@ -69,10 +71,28 @@ export function Timeline({content,change,boards,save}:Props){
     window.addEventListener('blur',cancel);window.addEventListener('keydown',dismiss);window.addEventListener('pointerdown',outside,true)
     return ()=>{clearInterval(timer);window.removeEventListener('blur',cancel);window.removeEventListener('keydown',dismiss);window.removeEventListener('pointerdown',outside,true)}
   },[])
+  useEffect(()=>{
+    const node=grid.current!
+    function wheel(e:WheelEvent){
+      const track=e.target instanceof Element && e.target.closest<HTMLElement>('.time-track,.time-ruler')
+      if(!track || e.ctrlKey)return
+      e.preventDefault()
+      if(gesture.current)return
+      const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
+      const scale=e.deltaMode===1?16:e.deltaMode===2?track.clientWidth:1
+      setSettling(null)
+      setView(first=>first+delta*scale*7/Math.max(1,track.clientWidth))
+    }
+    node.addEventListener('wheel',wheel,{passive:false})
+    return ()=>node.removeEventListener('wheel',wheel)
+  },[])
   function down(e:PointerEvent<HTMLElement>,row?:Row){
-    if(e.button!==0||!e.isPrimary||gesture.current)return
+    if((e.button!==0&&e.button!==2)||!e.isPrimary||gesture.current)return
     const hit=(e.target as Element).closest<HTMLElement>('[data-mode]')
-    const mode=hit&&row?hit.dataset.mode as Drag['mode']:'pan'
+    rightPress.current=e.button===2?{taskId:hit&&row?.task?row.id:undefined,moved:false}:null
+    const mode=e.button===0&&hit&&row?hit.dataset.mode as Drag['mode']:'pan'
+    setSettling(null)
+    setMenu(null)
     gesture.current={row,mode,x:e.clientX,y:e.clientY,pointer:e.pointerId,width:e.currentTarget.clientWidth,view,offset:0,moved:false}
     grid.current!.setPointerCapture(e.pointerId);e.preventDefault()
   }
@@ -82,12 +102,13 @@ export function Timeline({content,change,boards,save}:Props){
     const dx=e.clientX-g.x
     if(!g.moved&&Math.hypot(dx,e.clientY-g.y)<4)return
     g.moved=true
+    if(rightPress.current)rightPress.current.moved=true
     const days=7*dx/g.width
     if(g.mode==='pan')setView(g.view-days)
     else {
       const right=grid.current!.getBoundingClientRect().right
       setEdge(e.clientX>=right-3?1:e.clientX<=right-g.width+3?-1:0)
-      g.offset=Math.round(days+view-g.view)
+      g.offset=days+view-g.view
     }
     setPreview({...g})
   }
@@ -102,7 +123,8 @@ export function Timeline({content,change,boards,save}:Props){
       if(row.phase)setPhase({...row.phase})
       return
     }
-    const [a,b]=range(row,g.mode,g.offset)
+    const [a,b]=range(row,g.mode,Math.round(g.offset))
+    setSettling(row.id)
     if(row.task)update(row,{due:isoDay(a)})
     else change({...content,phases:content.phases.map(p=>p.id===row.id?{...p,start:isoDay(a),end:isoDay(b)}:p)})
   }
@@ -113,9 +135,10 @@ export function Timeline({content,change,boards,save}:Props){
     return <div className="time-track" style={{backgroundPositionX:((Math.floor(view)-view)*100/6)+'%'}} onPointerDown={e=>down(e,row)}>
       <i className="now-line" style={{left:pct(now)}}/>
       {row?.task&&<i className="due-path" style={{backgroundColor:row.color??'#888',left:pct(Math.min(now,a+.5)),width:Math.abs(a+.5-now)*100/7+'%'}}/>}
-      {row&&b+1>view&&a<view+7&&<div className={'time-bar'+(row.task?' due':'')} data-mode="move"
-        style={{left:pct(a),width:(b-a+1)*100/7+'%',borderLeftColor:row.color}} title={row.title}
-        onContextMenu={e=>{if(row.task){e.preventDefault();setMenu({id:row.id,x:Math.min(e.clientX,innerWidth-120),y:Math.min(e.clientY,innerHeight-100)})}}}>
+      {row&&b+1>view&&a<view+7&&<div className={'time-bar'+(row.task?' due':'')+
+          (preview?.row?.id===row.id&&preview.mode!=='pan'?' lifted':settling===row.id?' settling':'')}
+        data-mode="move" data-task-id={row.task?row.id:undefined}
+        style={{left:pct(a),width:(b-a+1)*100/7+'%',borderLeftColor:row.color}} title={row.title}>
         {row.phase&&<i data-mode="start"/>}<span>{row.title}</span>{row.phase&&<i data-mode="end"/>}
       </div>}
     </div>
@@ -135,6 +158,16 @@ export function Timeline({content,change,boards,save}:Props){
       <button aria-label="Наступний тиждень" onClick={()=>setView(view+7)}><ChevronRight/></button><button onClick={()=>setView(weekStart(today))}>Сьогодні</button>
       <button onClick={()=>setPhase({id:crypto.randomUUID(),title:'',start:isoDay(view),end:isoDay(view)})}><Plus size={15}/>Етап</button></div>
     <div className="time-scroll"><div ref={grid} className="time-grid" onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
+      onContextMenu={e=>{
+        const target=(e.target as Element).closest<HTMLElement>('.time-track,.time-ruler')
+        const press=e.button===2?rightPress.current:null
+        rightPress.current=null
+        if(!press&&!target)return
+        e.preventDefault()
+        if(press?.moved)return
+        const taskId=press?.taskId??(e.target as Element).closest<HTMLElement>('[data-task-id]')?.dataset.taskId
+        if(taskId)setMenu({id:taskId,x:Math.min(e.clientX,innerWidth-160),y:Math.min(e.clientY,innerHeight-100)})
+      }}
       onLostPointerCapture={()=>{if(gesture.current)cancel()}}>
       <div className="time-heading"><b>Етапи й дедлайни</b><div className="time-ruler" onPointerDown={e=>down(e)}>
         {Array.from({length:8},(_,i)=>{const d=Math.floor(view)+i

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowRight, Check, ChevronRight, CircleAlert, ClipboardPaste, Crosshair, FileImage, Folder, FolderOpen, Hand, ImagePlus, LayoutDashboard, LayoutGrid, LoaderCircle, Maximize, Minus, MousePointer2, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trash2, Type, X } from 'lucide-react'
+import { ArrowDownToLine, Check, ChevronRight, CircleAlert, ClipboardPaste, Crosshair, FileImage, Folder, Grid3X3, Hand, ImagePlus, LayoutDashboard, LoaderCircle, Maximize, Minus, MousePointer2, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trash2, Type, X } from 'lucide-react'
 import { Canvas, type CanvasTools, type Point } from './Canvas'
-import { blank, call, type Board, type BoardTool, type ImportResult, type Item, type Photo, type Project, type Recent } from './model'
+import { blank, call, type Board, type BoardTool, type ImportResult, type Item, type Level, type Photo, type Project, type Recent } from './model'
 import { ProjectSaver } from './save'
 import { Circle, Square, MoveUpRight, Slash, Table2 } from 'lucide-react'
 import { moveSelection, withoutItem } from './boardGeometry'
 import { LevelTree } from './LevelTree'
+import { ProjectLibrary } from './ProjectLibrary'
 import { DocumentEditor } from './DocumentEditor'
 import { TableEditor } from './TableEditor'
 import { isTable, materialNames, newMaterial, type Content, type Material } from './material'
@@ -23,10 +24,10 @@ const boardTools = [
 ] as const
 
 function Brand() { return <span className="brand"><img className="mark" src="/app-icon.png" alt=""/>GameDevDesk</span> }
-function Tool({title,children,action,active=false}:{title:string;children:ReactNode;action():void;active?:boolean}) {
-  return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} onClick={action}>{children}</button>
+function Tool({title,children,action,active}:{title:string;children:ReactNode;action():void;active?:boolean}) {
+  return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} aria-pressed={active} onClick={action}>{children}</button>
 }
-type Dialog = { kind:'project'|'level'|'edit'|'document'|'rename'; title:string; initial:string; targetLevelId?:string; allowEmpty?:boolean }
+type Dialog = { kind:'project'|'level'|'edit'|'document'|'rename'|'renameLevel'|'renameProject'; title:string; initial:string; targetId?:string; allowEmpty?:boolean }
 function EntryDialog({dialog,submit,close}:{dialog:Dialog;submit(value:string):void;close():void}) {
   const [value,setValue]=useState(dialog.initial)
   const multiline=dialog.kind==='edit'
@@ -59,6 +60,7 @@ function App(){
   const [error,setError]=useState(''), [busy,setBusy]=useState(false), working=useRef(false)
   const [status,setStatus]=useState<'dirty'|'saved'|'error'>('saved')
   const [saver]=useState(()=>new ProjectSaver(setStatus,e=>setError(e.message)))
+  const orderWrite=useRef(0)
   const imports = useRef(new Set<Promise<void>>())
   const [importCount,setImportCount] = useState(0)
   const undoHistory=useRef(new Map<string, Item[][]>())
@@ -79,8 +81,14 @@ function App(){
   }
   function saveMaterial(next:Material){
     const p=current.current!
-    const exists=p.materials.some(m=>m.id===next.id)
-    const materials=exists?p.materials.map(m=>m.id===next.id?next:m):[...p.materials,next]
+    const existing=p.materials.find(m=>m.id===next.id)
+    if(existing)next={...next,position:existing.position}
+    else {
+      const owner=p.levels.find(l=>l.id===next.levelId)!
+      const lastPosition=p.materials.reduce((position,m)=>m.levelId===owner.id?Math.max(position,m.position):position,owner.boardPosition)
+      next={...next,position:lastPosition+1}
+    }
+    const materials=existing?p.materials.map(m=>m.id===next.id?next:m):[...p.materials,next]
     install({...p,materials})
     saver.queue('material/'+next.id,()=>call('saveMaterial',{material:next}))
   }
@@ -96,6 +104,47 @@ function App(){
       install({...p,materials:p.materials.filter(m=>m.id!==target.id)})
       if(materialId===target.id)choose(target.levelId)
     })
+  }
+  function renameMaterial(target:Material){
+    setDialog({kind:'rename',title:'Перейменувати матеріал',initial:target.name,targetId:target.id})
+  }
+  function renameLevel(target:Level){
+    setDialog({kind:'renameLevel',title:'Перейменувати рівень',initial:target.name,targetId:target.id})
+  }
+  function removeLevel(target:Level){
+    if(working.current || (current.current?.levels.length??0)<=1)return
+    if(!window.confirm('Видалити рівень «'+target.name+'» разом із дошкою та всіма матеріалами?'))return
+    canvas.current?.finishText()
+    canvas.current?.cancelGesture()
+    void run(async()=>{
+      await finishImports()
+      await saver.flush()
+      await call('removeLevel',{id:target.id})
+      const p=current.current!
+      const index=p.levels.findIndex(l=>l.id===target.id)
+      const levels=p.levels.filter(l=>l.id!==target.id)
+      const materials=p.materials.filter(m=>m.levelId!==target.id)
+      undoHistory.current.delete(target.id)
+      install({...p,levels,materials})
+      setExpanded(previous=>{const next=new Set(previous);next.delete(target.id);return next})
+      if(activeId.current===target.id){
+        const next=levels[Math.min(index,levels.length-1)]
+        choose(next.id,next.board.hidden?materials.find(m=>m.levelId===next.id)?.id:null)
+      }
+    })
+  }
+  function orderLevels(order:string[]){
+    const p=current.current!
+    const levels=new Map(p.levels.map(level=>[level.id,level]))
+    install({...p,levels:order.map(id=>levels.get(id)!)})
+    saver.queue('level-order',()=>call('orderLevels',{order}))
+  }
+  function orderPages(id:string,order:string[]){
+    const p=current.current!
+    const positions=new Map(order.map((page,index)=>[page,index]))
+    install({...p,levels:p.levels.map(l=>l.id===id?{...l,boardPosition:positions.get('board')!}:l),
+      materials:p.materials.map(m=>m.levelId===id?{...m,position:positions.get(m.id)!}:m).sort((a,b)=>a.position-b.position)})
+    saver.queue('page-order/'+ ++orderWrite.current,()=>call('orderPages',{id,order}))
   }
   function toggleBoard(id:string,visible:boolean){
     if(!visible&&!window.confirm('Видалити дошку та її вміст?'))return
@@ -180,7 +229,7 @@ function App(){
     choose(parentId, table.id)
   }
   function add(kind:'project'|'level'|'document',targetLevelId=levelId){
-    setDialog({kind,title:{project:'Новий проєкт',level:'Новий рівень',document:'Новий документ'}[kind],initial:'',targetLevelId})
+    setDialog({kind,title:{project:'Новий проєкт',level:'Новий рівень',document:'Новий документ'}[kind],initial:'',targetId:targetLevelId})
   }
   function edit(id:string){
     const i=level?.board.items.find(o=>o.id===id)
@@ -190,14 +239,36 @@ function App(){
   function submit(value:string){
     if(!dialog)return
     if(dialog.kind==='project'){open('create',{name:value});return}
+    if(dialog.kind==='renameProject'){
+      const file=dialog.targetId!
+      void run(async()=>{
+        setRecent(await call<Recent[]>('renameProject',{file,name:value}))
+        setDialog(null)
+      })
+      return
+    }
     if(dialog.kind==='document'){
-      const next=newMaterial(dialog.targetLevelId!,value,dialog.kind)
+      const next=newMaterial(dialog.targetId!,value,dialog.kind)
       saveMaterial(next);choose(next.levelId,next.id);setDialog(null);return
     }
-    if(dialog.kind==='rename'&&material){saveMaterial({...material,name:value});setDialog(null);return}
+    if(dialog.kind==='rename'){
+      const target=current.current?.materials.find(m=>m.id===dialog.targetId)
+      if(target)saveMaterial({...target,name:value})
+      setDialog(null);return
+    }
+    if(dialog.kind==='renameLevel'){
+      const id=dialog.targetId!
+      void run(async()=>{
+        await call('renameLevel',{id,name:value})
+        const p=current.current!
+        install({...p,levels:p.levels.map(l=>l.id===id?{...l,name:value}:l)})
+        setDialog(null)
+      })
+      return
+    }
     if(dialog.kind==='level'){
       void run(async()=>{await saver.flush();const id=await call<string>('addLevel',{name:value});const p=current.current!
-        install({...p,levels:[...p.levels,{id,name:value,board:blank()}]});choose(id);setDialog(null)})
+        install({...p,levels:[...p.levels,{id,name:value,board:blank(),boardPosition:0}]});choose(id);setDialog(null)})
       return
     }
     if(dialog.kind==='edit' && selected){updateItem(selected,i=>i.kind==='text'?{...i,text:value}:i.kind==='image'?{...i,name:value}:i)}
@@ -358,29 +429,27 @@ function App(){
     return ()=>{window.removeEventListener('keydown',onKey);window.removeEventListener('desk-close',close)}
   })
   return <>
-    {!project ? <main className="home">
-      <header className="home-top"><Brand/><span className="version">v0.6.0</span></header>
-      <section className="library"><div className="home-heading"><div><h1>Мої проєкти</h1><p>Рівні, референси й нотатки для твоїх ігор.</p></div>
-        <button onClick={()=>open('open')}><FolderOpen/>Відкрити з диска</button></div>
-        <button className="new-project" onClick={()=>add('project')}><span className="new-icon"><Plus size={27}/></span>
-          <span><strong>Створити проєкт</strong><small>Почати з першого рівня та порожньої дошки</small></span><ArrowRight className="tail"/></button>
-        <h2 className="section-title">Нещодавні проєкти</h2>
-        {recent.length?<div className="recents">{recent.map(r=><button key={r.File} onClick={()=>open('recent',{file:r.File})}><Folder/><span><strong>{r.Title}</strong><small>{r.File}</small></span><ChevronRight className="tail"/></button>)}</div>:
-          <div className="no-recent"><LayoutGrid size={23}/><p>Тут з’являться проєкти, які ти відкривав.</p></div>}
-      </section><footer className="home-footer"><span className="light"/>Локальний робочий простір</footer>
+    {!project ? <main className="home" inert={busy || !!dialog}>
+      <header className="home-top"><Brand/><span className="version">v0.8.0</span></header>
+      <ProjectLibrary projects={recent} create={()=>add('project')} openFile={()=>open('open')}
+        openProject={file=>open('recent',{file})}
+        renameProject={entry=>setDialog({kind:'renameProject',title:'Перейменувати проєкт',initial:entry.Title,targetId:entry.File})}/>
+      <footer className="home-footer"><span className="light"/>Локальний робочий простір</footer>
     </main> : level && <main className="studio" inert={busy || !!dialog}>
-      <header className="studio-top"><Brand/><span className="divider"/><button className="crumb" onClick={home}><LayoutDashboard/>Проєкти</button><ChevronRight size={14}/><b>{project.title}</b>
+      <header className="studio-top">
+        <Tool title={sidebar?'Згорнути список рівнів':'Показати рівні'} action={()=>setSidebar(!sidebar)}>
+          {sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}
+        </Tool>
+        <Brand/><span className="divider"/><button className="crumb" onClick={home}><LayoutDashboard/>Проєкти</button><ChevronRight size={14}/><b>{project.title}</b>
         <span className={'save '+status}>{status==='saved'?<Check/>:status==='dirty'?<ArrowDownToLine/>:<CircleAlert/>}{importCount?'Імпорт зображень…':status==='saved'?'Збережено':status==='dirty'?'Збереження…':'Помилка збереження'}</span>
         {status==='error'&&<button onClick={()=>void run(()=>saver.flush())}>Повторити</button>}</header>
       <div className="workspace">{sidebar&&<aside><div className="aside-title"><span>Рівні</span><Tool title="Додати рівень" action={()=>add('level')}><Plus/></Tool></div>
         <LevelTree project={project} levelId={levelId} materialId={materialId} expanded={expanded} choose={choose}
+          renameLevel={renameLevel} removeLevel={removeLevel} orderLevels={orderLevels} orderPages={orderPages} renameMaterial={renameMaterial}
           removeMaterial={removeMaterial} toggleBoard={toggleBoard} collapse={id=>setExpanded(previous=>{const next=new Set(previous);next.delete(id);return next})}
           addPage={addPage}/>
         <div className="aside-foot"><Folder size={14}/>Локальний проєкт</div></aside>}
-        <section className="board-area">{material&&<div className="board-head"><Tool title={sidebar?'Згорнути список рівнів':'Показати рівні'} action={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}</Tool>
-          <div className="board-title"><small>{level.name} / {materialNames[material.content.kind]}</small><h2>{material.name}</h2></div>
-          <Tool title="Перейменувати матеріал" action={()=>setDialog({kind:'rename',title:'Перейменувати матеріал',initial:material.name})}><Pencil/></Tool>
-            <Tool title="Видалити матеріал" action={()=>removeMaterial(material)}><Trash2/></Tool></div>}
+        <section className="board-area">
           {material?.content.kind==='document'?<DocumentEditor key={material.id} content={material.content} media={project.media} tables={project.materials.filter(isTable)}
             change={changeContent}
             openRow={(id,row)=>{const table=project.materials.find(m=>m.id===id);if(table)choose(table.levelId,id,row)}}/>:
@@ -391,11 +460,15 @@ function App(){
            level.board.hidden?<div className="surface"><button className="restore-board" onClick={()=>toggleBoard(levelId,true)}><Plus/>Додати дошку</button></div>:
            <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} selection={selection} selectMany={ids=>setSelection(new Set(ids))} pointerPan={setTemporaryHand} tool={tool} select={select}
             commit={commitDrawing} move={moveBoardItems} usePointer={()=>setTool('select')} discard={discard} edit={edit} view={view=>change(b=>({...b,view}))} drop={(f,p)=>importImages('drop',f,p)}/>
-            <div role="toolbar" aria-label="Інструменти дошки" className="float board-dock">
-              <Tool title={sidebar?'Згорнути рівні':'Показати рівні'} action={()=>setSidebar(!sidebar)}>{sidebar?<PanelLeftClose/>:<PanelLeftOpen/>}</Tool><i/>
+            <div className="bottom-docks">
+            <div role="toolbar" aria-label="Інструменти дошки" className="tool-panel board-dock">
               {boardTools.map(([id,label,Icon])=><Tool key={id} title={label} active={id===(temporaryHand?'pan':tool)} action={()=>activateTool(id)}><Icon/></Tool>)}
               <Tool title="Додати зображення" action={()=>importImages('images')}><ImagePlus/></Tool>
               <Tool title="Вставити з буфера (Ctrl+V)" action={()=>importImages('paste')}><ClipboardPaste/></Tool><i/><Tool title="Зменшити" action={()=>canvas.current?.zoom(1/1.25)}><Minus/></Tool><span>{Math.round(level.board.view.scale*100)}%</span><Tool title="Збільшити" action={()=>canvas.current?.zoom(1.25)}><Plus/></Tool><i/><Tool title="Вмістити дошку (F)" action={()=>canvas.current?.fit()}><Maximize/></Tool></div>
+            <div className="tool-panel board-settings" role="group" aria-label="Вигляд дошки">
+              <Tool title="Сітка" active={!!level.board.grid} action={()=>change(board=>({...board,grid:!board.grid}))}><Grid3X3/></Tool>
+            </div>
+            </div>
           </div>}
         </section>
         {(item?.kind==='image'||item?.kind==='text')&&<aside className="inspector"><div className="aside-title"><span><Settings2 size={14}/>Властивості</span><Tool title="Зняти вибір" action={()=>select(null)}><X/></Tool></div>

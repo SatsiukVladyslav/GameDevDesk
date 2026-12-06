@@ -50,6 +50,9 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const gesture=useRef<Gesture|null>(null)
   const { board } = props
   const view = panPreview ?? board.view
+  const gridStep = 32 * view.scale
+  const gridGap = gridStep < 14 ? gridStep * 2 ** Math.ceil(Math.log2(14 / gridStep))
+    : gridStep > 96 ? gridStep / 2 ** Math.ceil(Math.log2(gridStep / 96)) : gridStep
   function setTextEdit(next:TextEdit|null){
     editingRef.current=next
     setEditing(next)
@@ -87,6 +90,9 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const previewItem = draft ?? editing?.item
   if(previewItem)items=items.some(i=>i.id===previewItem.id)
     ? items.map(i=>i.id===previewItem.id?previewItem:i) : [...items,previewItem]
+  const drawOrder = movement
+    ? [...items.filter(item => !movement.ids.has(item.id)), ...items.filter(item => movement.ids.has(item.id))]
+    : items
   const edited=editing?.item
   const selected=items.find(i=>i.id===props.selected)
   const linking=props.tool==='line'||props.tool==='arrow'||gesture.current?.mode==='endpoint'
@@ -248,7 +254,8 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     }
   }
   const highlighted=marquee?new Set(inRectangle(marquee)):movement?.ids??props.selection
-  return <div ref={host} tabIndex={-1} className={'canvas '+(gesture.current?.mode==='pan'||props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(over?'drag-over':'')}
+  return <div ref={host} tabIndex={-1} className={'canvas '+(gesture.current?.mode==='pan'||props.tool==='pan'?'pan ':props.tool==='select'?'':'drawing ')+(movement?'moving ':'')+(over?'drag-over ':'')+(board.grid?'board-grid':'')}
+    style={board.grid?{backgroundSize:`${gridGap}px ${gridGap}px`,backgroundPosition:`${view.x % gridGap}px ${view.y % gridGap}px`}:undefined}
     onAuxClick={e=>{if(e.button===1)e.preventDefault()}}
     onPointerDown={down} onPointerMove={track} onPointerUp={up}
     onPointerCancel={reset} onLostPointerCapture={()=>{if(gesture.current)reset()}}
@@ -266,14 +273,16 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
     <Stage ref={stage} width={size.width} height={size.height} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
       onWheel={e=>{e.evt.preventDefault();if(gesture.current)return
         const pivot=stage.current!.getPointerPosition();if(pivot)zoom(Math.exp(-Math.max(-150,Math.min(150,e.evt.deltaY))*.0025),pivot)}}>
-      <Layer>{items.map(item=>{
+      <Layer>{drawOrder.map(item=>{
         const active=highlighted.has(item.id)
+        const lifted=movement?.ids.has(item.id)??false
         const color=active?'#8cb5ff':'#c9c9c9'
         if(isEdge(item)){
           const a=resolve(item.start,items),b=resolve(item.end,items)
           const LineShape=item.kind==='arrow'?Arrow:Line
           return <Group key={item.id} id={item.id} name="board-item">
             <LineShape points={[a.x,a.y,b.x,b.y]} stroke={color} fill={color} strokeWidth={2} hitStrokeWidth={14/view.scale}
+              shadowColor="#000" shadowBlur={lifted?8/view.scale:0} shadowOpacity={lifted ? 0.7 : 0}
               pointerLength={12} pointerWidth={10}/>
           </Group>
         }
@@ -285,7 +294,8 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
             item.kind==='rect'?<Rect width={item.width} height={item.height} fill="#303030" stroke={color} strokeWidth={2}/>:
             <Circle x={item.width/2} y={item.height/2} radius={item.width/2} fill="#303030" stroke={color} strokeWidth={2}/>}
           {box && (active || (item.kind==='text' && draft?.id===item.id)) &&
-            <Rect listening={false} x={-3} y={-3} width={box.width+6} height={box.height+6} stroke="#ddd" strokeWidth={1} strokeScaleEnabled={false}/>}
+            <Rect listening={false} x={-3} y={-3} width={box.width+6} height={box.height+6}
+              stroke={lifted?'#8cb5ff':'#ddd'} strokeWidth={lifted?2:1} strokeScaleEnabled={false}/>}
         </Group>
       })}
       {marquee&&<Rect {...marquee} fill="#6699ee30" stroke="#8cb5ff" strokeWidth={1} strokeScaleEnabled={false} listening={false}/>}

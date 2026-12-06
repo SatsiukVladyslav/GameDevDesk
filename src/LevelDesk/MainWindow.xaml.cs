@@ -176,8 +176,13 @@ public partial class MainWindow : Window
                     if (dialog.ShowDialog(this) == true) result = Open(dialog.FileName);
                     break;
                 case "recent": result = Open(Text("file")); break;
+                case "renameProject": result = RenameRecent(Text("file"), Text("name")); break;
                 case "leave": ReleaseProject(); result = Recent(); break;
                 case "addLevel": result = Current.AddLevel(Text("name")); break;
+                case "renameLevel": Current.RenameLevel(Text("id"), Text("name")); break;
+                case "removeLevel": Current.RemoveLevel(Text("id")); break;
+                case "orderLevels": Current.OrderLevels(data.GetProperty("order")); break;
+                case "orderPages": Current.OrderPages(Text("id"), data.GetProperty("order")); break;
                 case "save": Current.Save(Text("id"), data.GetProperty("board")); break;
                 case "saveMaterial": Current.SaveMaterial(data.GetProperty("material")); break;
                 case "removeMaterial": Current.RemoveMaterial(Text("id")); break;
@@ -217,10 +222,7 @@ public partial class MainWindow : Window
             var snapshot = next.Snapshot();
             var recent = Recent().Where(r => !StringComparer.OrdinalIgnoreCase.Equals(r.File, next.FileName)).ToList();
             recent.Insert(0, new RecentProject(next.Title, next.FileName));
-            string path = Path.Combine(Settings, "recent.json");
-            string temp = path + "." + Guid.NewGuid().ToString("N");
-            try { File.WriteAllText(temp, JsonSerializer.Serialize(recent.Take(12))); File.Move(temp, path, true); }
-            finally { File.Delete(temp); }
+            SaveRecent(recent);
             ReleaseProject();
             project = next;
             Title = $"{next.Title} · GameDevDesk";
@@ -236,6 +238,41 @@ public partial class MainWindow : Window
         Title = "GameDevDesk";
     }
     private record RecentProject(string Title, string File);
+    private List<RecentProject> RenameRecent(string file, string name)
+    {
+        if (project is not null) throw new InvalidOperationException("Спочатку повернись до списку проєктів.");
+        var recent = Recent();
+        int index = recent.FindIndex(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.File, file));
+        if (index < 0) throw new InvalidOperationException("Проєкт відсутній у списку.");
+        name = ProjectStore.CleanTitle(name);
+        var entry = recent[index];
+        recent[index] = entry with { Title = name };
+        bool saved = false;
+        try
+        {
+            ProjectStore.RenameFile(entry.File, name, () =>
+            {
+                SaveRecent(recent);
+                saved = true;
+            });
+        }
+        catch when (saved)
+        {
+            recent[index] = entry;
+            SaveRecent(recent);
+            throw;
+        }
+        return recent;
+    }
+
+    private static void SaveRecent(IEnumerable<RecentProject> recent)
+    {
+        string path = Path.Combine(Settings, "recent.json");
+        string temp = path + "." + Guid.NewGuid().ToString("N");
+        try { File.WriteAllText(temp, JsonSerializer.Serialize(recent.Take(12))); File.Move(temp, path, true); }
+        finally { File.Delete(temp); }
+    }
+
     private static List<RecentProject> Recent()
     {
         string path = Path.Combine(Settings, "recent.json");

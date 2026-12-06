@@ -1,7 +1,10 @@
-import { Schema, type Node as PageNode } from 'prosemirror-model'
-import { rowLabel, type Block, type DocumentContent, type TableMaterial } from './material'
+import { Schema, type MarkSpec } from 'prosemirror-model'
+import { rowLabel, type TableMaterial } from './material'
 
 const identity = { id: { default: null } }
+const color = (value: unknown) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)
+export const fontSize = (value: unknown) => typeof value === 'number' && Number.isInteger(value) && value >= 8 && value <= 96
+export const highlightColor = '#ffe16a'
 
 export function pageSchema(media: string, tables: TableMaterial[]) {
   return new Schema({ nodes: {
@@ -32,51 +35,29 @@ export function pageSchema(media: string, tables: TableMaterial[]) {
           'data-table':table.id, 'data-row':node.attrs.rowId},
           table.name + ' / ' + rowLabel(table.content.rows[index], index)]
       } }
-  } })
-}
-
-export function readPage(schema: Schema, content: DocumentContent) {
-  function inline(text: string) {
-    const nodes: PageNode[] = []
-    text.split('\n').forEach((line, index) => {
-      if (index) nodes.push(schema.node('hard_break'))
-      if (line) nodes.push(schema.text(line))
-    })
-    return nodes
-  }
-  const nodes = content.blocks.map(block => {
-    const attrs = { id:block.id }
-    if (block.kind === 'image' || block.kind === 'link') return schema.node(block.kind, block)
-    if (block.kind === 'list') return schema.node('list', attrs, block.text.split('\n').map(line =>
-      schema.node('list_item', null, schema.node('paragraph', null, inline(line)))))
-    return schema.node(block.kind, attrs, inline(block.text))
-  })
-  // A trailing paragraph gives the caret a home after an image or a row link.
-  if (!nodes.length || nodes[nodes.length-1].isAtom) nodes.push(schema.node('paragraph'))
-  return schema.node('doc', null, nodes)
-}
-
-export function savePage(doc: PageNode): DocumentContent {
-  const blocks: Block[] = []
-  const used = new Set<string>()
-  doc.forEach(node => {
-    let id = node.attrs.id
-    if (!id || used.has(id)) id = crypto.randomUUID()
-    used.add(id)
-    switch (node.type.name) {
-      case 'image': blocks.push({id, kind:'image', key:node.attrs.key, caption:node.attrs.caption}); break
-      case 'link': blocks.push({id, kind:'link', tableId:node.attrs.tableId, rowId:node.attrs.rowId}); break
-      case 'list': {
-        const lines: string[] = []
-        node.forEach(item => lines.push(item.textBetween(0, item.content.size, '\n', '\n')))
-        blocks.push({id, kind:'list', text:lines.join('\n')})
-        break
-      }
-      case 'heading':
-      case 'paragraph':
-        blocks.push({id, kind:node.type.name, text:node.textBetween(0, node.content.size, '', '\n')})
-        break
+  }, marks: {
+    strong: {parseDOM:[{tag:'strong'}, {tag:'b'}, {style:'font-weight=bold'}], toDOM:() => ['strong', 0]},
+    em: {parseDOM:[{tag:'em'}, {tag:'i'}, {style:'font-style=italic'}], toDOM:() => ['em', 0]},
+    underline: {parseDOM:[{tag:'u'}, {style:'text-decoration=underline'}], toDOM:() => ['u', 0]},
+    font_size: {
+      attrs: {value:{}},
+      parseDOM: [{style:'font-size', getAttrs: value => {
+        const size = /^\d+px$/.test(value) ? Number.parseInt(value) : NaN
+        return fontSize(size) ? {value:size} : false
+      }}],
+      toDOM: mark => ['span', {style: fontSize(mark.attrs.value) ? 'font-size:'+mark.attrs.value+'px' : ''}, 0]
+    },
+    highlight: {parseDOM:[{tag:'mark'}], toDOM:() => ['mark', {style:'background-color:'+highlightColor}, 0]},
+    text_color: {
+      attrs: {value:{}},
+      parseDOM: [{style:'color', getAttrs: value => {
+        const rgb = /^rgb\(\s*(\d+),\s*(\d+),\s*(\d+)\s*\)$/.exec(value)
+        const hex = rgb && rgb.slice(1).every(channel => Number(channel) <= 255)
+          ? '#'+rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, '0')).join('')
+          : value
+        return color(hex) ? {value:hex} : false
+      }}],
+      toDOM: mark => ['span', {style: color(mark.attrs.value) ? 'color:'+mark.attrs.value : ''}, 0]
     }
-  })
-  return {kind:'document', blocks}
+  } satisfies Record<string, MarkSpec> })
 }
