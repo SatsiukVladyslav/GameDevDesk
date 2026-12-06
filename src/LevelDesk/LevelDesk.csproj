@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>GameDevDesk</AssemblyName><Version>0.8.0</Version>
+    <AssemblyName>GameDevDesk</AssemblyName><Version>0.9.1</Version>
     <Product>GameDevDesk</Product><ApplicationIcon>Assets/App.ico</ApplicationIcon><ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>

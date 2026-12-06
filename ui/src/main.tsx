@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { createRoot } from 'react-dom/client'
 import { ArrowDownToLine, Check, ChevronRight, CircleAlert, ClipboardPaste, Crosshair, FileImage, Folder, Grid3X3, Hand, ImagePlus, LayoutDashboard, LoaderCircle, Maximize, Minus, MousePointer2, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trash2, Type, X } from 'lucide-react'
 import { Canvas, type CanvasTools, type Point } from './Canvas'
-import { blank, call, type Board, type BoardTool, type ImportResult, type Item, type Level, type Photo, type Project, type Recent } from './model'
+import { blank, call, gridSizeCm, type Board, type BoardTool, type ImportResult, type Item, type Level, type Photo, type Project, type Recent } from './model'
 import { ProjectSaver } from './save'
 import { Circle, Square, MoveUpRight, Slash, Table2 } from 'lucide-react'
 import { moveSelection, withoutItem } from './boardGeometry'
@@ -24,8 +24,29 @@ const boardTools = [
 ] as const
 
 function Brand() { return <span className="brand"><img className="mark" src="/app-icon.png" alt=""/>GameDevDesk</span> }
-function Tool({title,children,action,active}:{title:string;children:ReactNode;action():void;active?:boolean}) {
-  return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} aria-pressed={active} onClick={action}>{children}</button>
+function Tool({title,children,action,active,disabled}:{title:string;children:ReactNode;action():void;active?:boolean;disabled?:boolean}) {
+  return <button type="button" className={'tool '+(active?'active':'')} title={title} aria-label={title} aria-pressed={active} disabled={disabled} onClick={action}>{children}</button>
+}
+function GridSizeField({size,commit}:{size:number;commit(value:number):void}) {
+  const [draft,setDraft]=useState<string|null>(null)
+
+  function finish(){
+    const text=draft?.trim()??''
+    const value=Number(text)
+    setDraft(null)
+    if(/^\d+$/.test(text)&&Number.isSafeInteger(value)&&value>=1&&value!==size)commit(value)
+  }
+
+  return <label className="grid-size-field">
+    <input type="text" inputMode="numeric" aria-label="Сторона клітинки сітки в сантиметрах"
+      value={draft??size} onChange={e=>setDraft(e.currentTarget.value)} onBlur={finish}
+      onFocus={e=>e.currentTarget.select()} onKeyDown={e=>{
+        if(e.nativeEvent.isComposing)return
+        if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur()}
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDraft(null)}
+      }}/>
+    <span aria-hidden="true">см</span>
+  </label>
 }
 type Dialog = { kind:'project'|'level'|'edit'|'document'|'rename'|'renameLevel'|'renameProject'; title:string; initial:string; targetId?:string; allowEmpty?:boolean }
 function EntryDialog({dialog,submit,close}:{dialog:Dialog;submit(value:string):void;close():void}) {
@@ -430,7 +451,7 @@ function App(){
   })
   return <>
     {!project ? <main className="home" inert={busy || !!dialog}>
-      <header className="home-top"><Brand/><span className="version">v0.8.0</span></header>
+      <header className="home-top"><Brand/><span className="version">v0.9.1</span></header>
       <ProjectLibrary projects={recent} create={()=>add('project')} openFile={()=>open('open')}
         openProject={file=>open('recent',{file})}
         renameProject={entry=>setDialog({kind:'renameProject',title:'Перейменувати проєкт',initial:entry.Title,targetId:entry.File})}/>
@@ -455,7 +476,7 @@ function App(){
             openRow={(id,row)=>{const table=project.materials.find(m=>m.id===id);if(table)choose(table.levelId,id,row)}}/>:
            material?.content.kind==='table'?<TableEditor key={material.id} content={material.content} change={changeContent} linkedRowId={linkedRowId}/>:
            material?.content.kind==='tasks'?<TaskBoard key={material.id} content={material.content} change={changeContent}/>:
-           material?.content.kind==='timeline'?<Timeline key={material.id} content={material.content} change={changeContent}
+           material?.content.kind==='timeline'?<Timeline key={material.id}
              boards={project.materials.filter(m=>m.levelId===level.id)} save={saveMaterial}/>:
            level.board.hidden?<div className="surface"><button className="restore-board" onClick={()=>toggleBoard(levelId,true)}><Plus/>Додати дошку</button></div>:
            <div className="surface"><Canvas key={levelId} ref={canvas} board={level.board} media={project.media} selected={selected} selection={selection} selectMany={ids=>setSelection(new Set(ids))} pointerPan={setTemporaryHand} tool={tool} select={select}
@@ -467,6 +488,12 @@ function App(){
               <Tool title="Вставити з буфера (Ctrl+V)" action={()=>importImages('paste')}><ClipboardPaste/></Tool><i/><Tool title="Зменшити" action={()=>canvas.current?.zoom(1/1.25)}><Minus/></Tool><span>{Math.round(level.board.view.scale*100)}%</span><Tool title="Збільшити" action={()=>canvas.current?.zoom(1.25)}><Plus/></Tool><i/><Tool title="Вмістити дошку (F)" action={()=>canvas.current?.fit()}><Maximize/></Tool></div>
             <div className="tool-panel board-settings" role="group" aria-label="Вигляд дошки">
               <Tool title="Сітка" active={!!level.board.grid} action={()=>change(board=>({...board,grid:!board.grid}))}><Grid3X3/></Tool>
+              <i/>
+              <Tool title="Зменшити клітинку сітки на 1 см" disabled={gridSizeCm(level.board)===1}
+                action={()=>change(board=>({...board,gridSizeCm:Math.max(1,gridSizeCm(board)-1)}))}><Minus/></Tool>
+              <GridSizeField key={level.id} size={gridSizeCm(level.board)} commit={value=>change(board=>({...board,gridSizeCm:value}))}/>
+              <Tool title="Збільшити клітинку сітки на 1 см" disabled={gridSizeCm(level.board)===Number.MAX_SAFE_INTEGER}
+                action={()=>change(board=>({...board,gridSizeCm:Math.min(Number.MAX_SAFE_INTEGER,gridSizeCm(board)+1)}))}><Plus/></Tool>
             </div>
             </div>
           </div>}

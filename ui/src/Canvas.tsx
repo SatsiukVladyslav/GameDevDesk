@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import { Arrow, Circle, Line, Group, Image as CanvasImage, Layer, Rect, Stage, Text } from 'react-konva'
 import Konva from 'konva'
 import { bounds, isEdge, moveSelection, nearby, ports, resolve, textStyle } from './boardGeometry'
-import type { Board, BoardTool, Item, Note, Photo, View } from './model'
+import { gridSizeCm, type Board, type BoardTool, type Item, type Note, type Photo, type View } from './model'
 
 export type Point = { x: number; y: number }
 export type CanvasTools = { zoom: (factor: number) => void; fit: () => void; center: () => Point; cancelGesture():void; finishText():void }
@@ -50,9 +50,8 @@ export const Canvas = forwardRef<CanvasTools, Props>(function Canvas(props, ref)
   const gesture=useRef<Gesture|null>(null)
   const { board } = props
   const view = panPreview ?? board.view
-  const gridStep = 32 * view.scale
-  const gridGap = gridStep < 14 ? gridStep * 2 ** Math.ceil(Math.log2(14 / gridStep))
-    : gridStep > 96 ? gridStep / 2 ** Math.ceil(Math.log2(gridStep / 96)) : gridStep
+  const gridStep = gridSizeCm(board) * 32 * view.scale
+  const gridGap = gridStep * 2 ** Math.max(0,Math.ceil(Math.log2(14/gridStep)))
   function setTextEdit(next:TextEdit|null){
     editingRef.current=next
     setEditing(next)

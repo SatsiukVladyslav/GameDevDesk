@@ -20,7 +20,12 @@ body{margin:0;overflow:hidden}button,input,textarea{font:inherit}button{color:in
 .tool-panel i { margin:0 3px; }
 .board-dock { min-width:0; justify-content:center; flex-wrap:wrap; }
 .board-settings { flex:none; }
-.board-dock span { min-width: 4ch; text-align: center; font: 12px Consolas, monospace; }
+.board-dock span,.grid-size-field { min-width:4ch; text-align:center; white-space:nowrap; font:12px Consolas,monospace; }
+.grid-size-field { display:flex; align-items:center; gap:4px; }
+.grid-size-field input {
+  width:5ch; height:27px; padding:2px 3px; color:inherit; text-align:center;
+  border:1px solid #555; border-radius:5px; background:#181818;
+}
 .board-text-editor {
   position:absolute; margin:0; border:0; outline:1px solid #888;
   background:#181818; color:#eee; font-family:'Segoe UI',sans-serif;

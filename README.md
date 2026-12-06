@@ -15,7 +15,7 @@ Keep visual references, game design documents, diagrams, tasks, and timelines to
   - Hold the middle mouse button to pan and release it to resume the active tool. Text editing, shape creation, and attaching a line or arrow at its final endpoint return to the pointer when finished.
 - **Documents and tables.** Edit design notes and arrange gameplay or level data in simple grids. Drag rows and columns to reorder them.
 - **Task boards.** Organize tasks in custom columns. Each card has an editable title, a date-only deadline, and a note.
-- **Timelines.** See deadlines from task boards on a calendar, move them by dragging, and group tasks into collapsible phases.
+- **Timelines.** See one full-width timeline row per task and drag a task to move its deadline.
 
 The local source checkout is in D:\Projects\application\GameDevDesk.
 
@@ -27,7 +27,7 @@ The local source checkout is in D:\Projects\application\GameDevDesk.
 
 Use the ellipsis beside a level or material to rename or delete it. Deleting a level also removes its materials. Each project keeps at least one level. Drag levels or their tabs in the sidebar to change their saved order. A deleted board can be replaced with a new empty board through the level’s Add menu.
 
-Use the floating toolbar at the bottom of a document to change font size, bold, italic, underline, text color and highlighting. On the board, the separate grid button to the right of the drawing tools toggles the background grid for that board. Scroll the timeline with the wheel over its date grid or drag it with the right mouse button. The task editor keeps the deadline in the right panel.
+Use the floating toolbar at the bottom of a document to change font size, bold, italic, underline, text color and highlighting. On the board, toggle the grid with the grid button. Enter a whole number of centimeters in the size field or adjust it with the adjacent minus and plus buttons in 1 cm steps. Each board saves its own setting. Scroll the timeline with the wheel or drag it with the middle or right mouse button. The task editor keeps the deadline in the right panel.
 
 GameDevDesk opens existing .leveldesk projects and retains your recent projects and window settings. Version 0.7.0 upgrades projects to format 7, which stores sidebar order and formatted documents. Older versions require a project copy made before the upgrade.
 
